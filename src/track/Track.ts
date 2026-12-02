@@ -150,7 +150,6 @@ export class Track {
       const point = sample.point;
       this.checkpoints.push(point.clone());
 
-      const side = new THREE.Vector3().crossVectors(sample.tangent, UP).normalize();
       const gate = new THREE.Group();
       gate.position.set(point.x, 0, point.z);
       gate.rotation.y = Math.atan2(-sample.tangent.x, -sample.tangent.z);
@@ -166,9 +165,6 @@ export class Track {
       bar.position.y = 3.2;
       gate.add(left, right, bar);
       this.group.add(gate);
-
-      // 侧向量仅用于将来扩展门柱朝向，此处保留计算以便答辩解释
-      void side;
     }
   }
 

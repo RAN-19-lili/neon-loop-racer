@@ -116,9 +116,10 @@ export class Vehicle {
     ]) {
       const pivot = new THREE.Group();
       pivot.position.set(x, wheelY, z);
+      // spinner 绕 X 轴滚动；tire 自身绕 Z 轴转 90° 把圆柱轴摆成轮轴
       const spinner = new THREE.Group();
-      spinner.rotation.z = Math.PI / 2;
       const tire = new THREE.Mesh(tireGeo, tireMat);
+      tire.rotation.z = Math.PI / 2;
       tire.castShadow = true;
       const spoke = new THREE.Mesh(spokeGeo, neon);
       spinner.add(tire, spoke);
@@ -183,7 +184,7 @@ export class Vehicle {
     );
 
     const spin = (this.speed / GAME_CONFIG.vehicle.wheelRadius) * dt;
-    for (const spinner of this.wheelSpinners) spinner.rotation.y += spin;
+    for (const spinner of this.wheelSpinners) spinner.rotation.x += spin;
     const steer = this.input.steer;
     this.wheelPivots[0].rotation.y = steer * 0.38;
     this.wheelPivots[1].rotation.y = steer * 0.38;
