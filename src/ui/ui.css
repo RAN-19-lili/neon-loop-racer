@@ -114,6 +114,35 @@ button.secondary:hover {
   display: none;
 }
 
+/* 经过起点的圈数提示：居中偏上，避开倒计时(42%)与 toast(14%) */
+.lap-flash {
+  position: absolute;
+  left: 50%;
+  top: 24%;
+  transform: translate(-50%, -50%) scale(0.7);
+  font-size: 64px;
+  font-weight: 800;
+  letter-spacing: 8px;
+  color: #00e5ff;
+  text-shadow: 0 0 24px rgba(0, 229, 255, 0.9), 0 4px 0 rgba(4, 12, 24, 0.8);
+  -webkit-text-stroke: 1px rgba(255, 255, 255, 0.55);
+  opacity: 0;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.lap-flash.show {
+  animation: lap-flash-pop 1.8s ease-out forwards;
+}
+
+@keyframes lap-flash-pop {
+  0%   { opacity: 0; transform: translate(-50%, -50%) scale(0.7); }
+  18%  { opacity: 1; transform: translate(-50%, -50%) scale(1.08); }
+  30%  { transform: translate(-50%, -50%) scale(1); }
+  70%  { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.04); }
+}
+
 .hud {
   position: absolute;
   top: 20px;

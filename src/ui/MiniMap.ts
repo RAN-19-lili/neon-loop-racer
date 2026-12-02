@@ -108,8 +108,10 @@ export class MiniMap {
         // 玩家：带朝向箭头的醒目圆点
         ctx.save();
         ctx.translate(px, py);
-        // yaw 是绕 Y 轴朝向，车头方向 = (-sin(yaw), -cos(yaw)) 映射到画布
-        const angle = -car.yaw + Math.PI;
+        // 车头世界方向经 yaw 旋转为 (-sin yaw, -cos yaw)；画布 y 轴向下且 z 取反，
+        // 投影后方向为 (-sin yaw, +cos yaw)。箭头初始指向画布上方 (0,-9)，
+        // canvas.rotate 为顺时针，解出旋转角 = yaw + π（旧写法 -yaw+π 会在转弯时反向）。
+        const angle = car.yaw + Math.PI;
         ctx.rotate(angle);
         ctx.fillStyle = '#ff2d95';
         ctx.beginPath();

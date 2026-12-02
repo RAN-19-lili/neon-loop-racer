@@ -87,6 +87,8 @@ export class Game {
 
   private update(dt: number): void {
     this.track.update(dt);
+    // 大气天空：推进时间与相机跟随（玩法无关，俯视模式同样生效）
+    this.core.sky.update(dt, this.core.camera.position);
 
     // 俯视观察模式：相机固定俯瞰赛道全景，立即返回，玩法逻辑不推进
     if (this.spectator) {
@@ -124,6 +126,7 @@ export class Game {
         this.lapStartTime = 0;
         this.lap = 1;
         this.nextCheckpoint = 1;
+        this.ui.showLapFlash(1);
       }
     }
 
@@ -243,6 +246,7 @@ export class Game {
       this.finish();
       return;
     }
+    this.ui.showLapFlash(this.lap);
     this.ui.showToast(`完成第 ${this.lap - 1} 圈 · ${formatTime(lapTime)}`);
     this.nextCheckpoint = 1;
   }
@@ -320,7 +324,7 @@ export class Game {
         this.vehicle.syncMesh(0);
         this.ui.showToast('已回到赛道');
       }
-      if (key === 'c') this.rig.toggle();
+      // 视角固定为追尾相机，不再提供 C 键切换座舱视角
     });
 
     window.addEventListener('keyup', (event) => {

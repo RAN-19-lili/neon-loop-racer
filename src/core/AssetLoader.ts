@@ -229,6 +229,9 @@ export class AssetLoader {
 
     const body: THREE.Mesh[] = [];
     const wheelParts: Record<string, { objects: THREE.Mesh[]; center: THREE.Vector3 }> = {};
+    // 玩家要求：车轮整体改黑（原 Kenney 轮胎 #8d8d8d、轮毂 #f9f9fb 都太亮）
+    const blackTire = new THREE.MeshStandardMaterial({ color: 0x0a0c10, roughness: 0.95, metalness: 0.0 });
+    const blackRim = new THREE.MeshStandardMaterial({ color: 0x171b22, roughness: 0.6, metalness: 0.35 });
 
     scene.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh)) return;
@@ -246,6 +249,9 @@ export class AssetLoader {
       mesh.receiveShadow = true;
 
       if (/wheel/i.test(nodeName)) {
+        // 轮胎与轮毂统一换成黑色（轮胎更哑光、轮毂略带金属反光形成层次）
+        const mat = mesh.material as THREE.MeshStandardMaterial;
+        mesh.material = mat.name === 'grey' ? blackRim : blackTire;
         const key = nodeName.toLowerCase().includes('frontleft') ? 'frontLeft'
           : nodeName.toLowerCase().includes('frontright') ? 'frontRight'
           : nodeName.toLowerCase().includes('backleft') ? 'backLeft'

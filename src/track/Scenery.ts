@@ -252,15 +252,52 @@ export class Scenery {
     this.group.add(redMesh, whiteMesh);
   }
 
-  /** 起跑线：roadStart 覆盖 t=0 处，带黑白格与灯柱 */
+  /** 起跑线：roadStart 黑白格 + 醒目的霓虹门架，作为「过起点计圈」的视觉锚点 */
   private buildStartLine(): void {
     const { point, tangent } = this.track.getPointAt(0);
+    const yaw = Math.atan2(-tangent.x, -tangent.z);
     const start = AssetLoader.get('roadStart');
     start.position.set(point.x, 0.03, point.z);
-    start.rotation.y = Math.atan2(-tangent.x, -tangent.z);
+    start.rotation.y = yaw;
     const size = AssetLoader.size('roadStart');
     start.scale.set(GAME_CONFIG.track.width / size.x, 1, 6 / size.z);
     this.group.add(start);
+
+    // 起点霓虹门架：两根发光立柱 + 顶部横幅，深蓝夜色里一眼可辨
+    const gate = new THREE.Group();
+    gate.position.set(point.x, 0, point.z);
+    gate.rotation.y = yaw;
+    const neonMat = new THREE.MeshStandardMaterial({
+      color: 0x00e5ff,
+      emissive: 0x00e5ff,
+      emissiveIntensity: 2.2,
+      roughness: 0.3,
+      metalness: 0.2,
+    });
+    const goldMat = new THREE.MeshStandardMaterial({
+      color: 0xffd166,
+      emissive: 0xffb429,
+      emissiveIntensity: 1.8,
+      roughness: 0.4,
+    });
+    const halfW = GAME_CONFIG.track.width / 2 + 0.8;
+    const poleH = 7.5;
+    for (const side of [-1, 1]) {
+      const pole = new THREE.Mesh(new THREE.BoxGeometry(0.5, poleH, 0.5), neonMat);
+      pole.position.set(side * halfW, poleH / 2, 0);
+      gate.add(pole);
+    }
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(halfW * 2 + 0.5, 0.9, 0.6), goldMat);
+    beam.position.y = poleH;
+    gate.add(beam);
+    // 横幅下方的发光地面带，强化"门"的存在感
+    const strip = new THREE.Mesh(
+      new THREE.BoxGeometry(GAME_CONFIG.track.width, 0.04, 0.6),
+      neonMat,
+    );
+    strip.position.y = 0.05;
+    gate.add(strip);
+    this.group.add(gate);
   }
 
   /**

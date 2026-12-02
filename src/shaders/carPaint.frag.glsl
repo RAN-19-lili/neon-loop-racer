@@ -11,6 +11,7 @@ uniform float uEmissive;      // 自发光强度（尾翼/车灯）
 varying vec3 vWorldPos;
 varying vec3 vWorldNormal;
 varying vec3 vViewDir;
+varying vec3 vLocalPos;
 
 const float PI = 3.14159265359;
 
@@ -63,9 +64,9 @@ void main() {
   vec3 kD = (vec3(1.0) - F) * (1.0 - uMetalness);
   vec3 diffuse = kD * uBaseColor / PI;
 
-  // ---- 清漆层：车漆特有的第二层光滑高光 ----
+  // ---- 清漆层：车漆特有的第二层光滑高光（柔化幂次，避免移动时高光跳点闪烁）----
   float clearF = 0.04 + 0.96 * pow(1.0 - NoV, 5.0);
-  vec3 clearSpec = vec3(pow(NoH, 90.0)) * clearF * 1.5;
+  vec3 clearSpec = vec3(pow(NoH, 48.0)) * clearF * 1.1;
 
   // ---- 环境反射：反射向量采样程序化天空 ----
   vec3 R = reflect(-V, N);
@@ -73,9 +74,10 @@ void main() {
   vec3 envFresnel = F0 + (max(vec3(1.0 - uRoughness), F0) - F0) * pow(1.0 - NoV, 5.0);
   vec3 indirect = env * envFresnel * (1.0 - uRoughness * 0.5);
 
-  // ---- 扫过流光：沿车长方向（世界 Z）移动的光带 ----
-  float sweep = sin(vWorldPos.z * 2.0 - uTime * 2.5);
-  sweep = pow(max(sweep, 0.0), 12.0);
+  // ---- 扫过流光：沿车身本地长度方向平缓移动的光带 ----
+  // 用模型坐标而非世界坐标：车行驶/转向时世界坐标剧变会让光带来回跳、看似闪烁。
+  float sweep = sin(vLocalPos.z * 1.8 - uTime * 1.2);
+  sweep = pow(max(sweep, 0.0), 8.0);
   vec3 sweepGlow = vec3(0.4, 0.9, 1.0) * sweep * uSweepStrength;
 
   // ---- 合成：直接光 + 间接反射 + 清漆 + 流光 + 自发光 ----

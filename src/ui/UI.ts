@@ -34,6 +34,7 @@ export class UI {
 
   private readonly menu: HTMLElement;
   private readonly countdown: HTMLElement;
+  private readonly lapFlash: HTMLElement;
   private readonly hud: HTMLElement;
   private readonly result: HTMLElement;
   private readonly toast: HTMLElement;
@@ -47,17 +48,19 @@ export class UI {
   private readonly minimap: HTMLElement;
   private readonly miniMap: MiniMap;
   private toastTimer = 0;
+  private lapFlashTimer = 0;
 
   constructor(root: HTMLElement) {
     root.innerHTML = `
       <div class="panel" id="menu">
         <h1>NEON LOOP RACER</h1>
         <p>低模环岛竞速 · 与 4 名 AI 对手争夺名次 · 完成 3 圈冲线</p>
-        <p class="hint">WASD / 方向键 驾驶　空格 手刹漂移　R 回正　C 切换镜头</p>
+        <p class="hint">WASD / 方向键 驾驶　空格 手刹漂移　R 回正</p>
         <p class="best" id="menuBest"></p>
         <button id="startBtn">开始比赛</button>
       </div>
       <div class="countdown" id="countdown"></div>
+      <div class="lap-flash" id="lapFlash"></div>
       <div class="hud" id="hud">
         <div class="hud-item">名次<b id="hudRank">1 / 5</b></div>
         <div class="hud-item">速度<b id="hudSpeed">0 km/h</b></div>
@@ -79,6 +82,7 @@ export class UI {
 
     this.menu = this.el('menu');
     this.countdown = this.el('countdown');
+    this.lapFlash = this.el('lapFlash');
     this.hud = this.el('hud');
     this.result = this.el('result');
     this.toast = this.el('toast');
@@ -110,6 +114,7 @@ export class UI {
     this.hud.style.display = 'none';
     this.minimap.style.display = 'none';
     this.countdown.style.display = 'none';
+    this.lapFlash.classList.remove('show');
   }
 
   showMenu(bestLap: number | null): void {
@@ -118,6 +123,7 @@ export class UI {
     this.hud.style.display = 'none';
     this.minimap.style.display = 'none';
     this.countdown.style.display = 'none';
+    this.lapFlash.classList.remove('show');
     this.menuBest.textContent = bestLap ? `本地最快圈：${formatTime(bestLap)}` : '暂无本地记录';
   }
 
@@ -128,6 +134,17 @@ export class UI {
 
   hideCountdown(): void {
     this.countdown.style.display = 'none';
+  }
+
+  /** 每次经过起点闪出「第 N 圈」大字提示，字号与位置与倒计时错开 */
+  showLapFlash(lap: number): void {
+    this.lapFlash.textContent = `第 ${lap} 圈`;
+    this.lapFlash.classList.remove('show');
+    // 强制重排，保证连续过线时动画能重新播放
+    void this.lapFlash.offsetWidth;
+    this.lapFlash.classList.add('show');
+    window.clearTimeout(this.lapFlashTimer);
+    this.lapFlashTimer = window.setTimeout(() => this.lapFlash.classList.remove('show'), 1800);
   }
 
   showHud(): void {
