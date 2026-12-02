@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Sky } from './Sky';
 
 /**
  * 场景 / 相机 / 渲染器 / 灯光 / 时钟 的统一入口。
@@ -9,6 +10,7 @@ export class SceneCore {
   readonly camera: THREE.PerspectiveCamera;
   readonly renderer: THREE.WebGLRenderer;
   readonly clock = new THREE.Clock();
+  readonly sky = new Sky();
 
   constructor(private readonly container: HTMLElement) {
     // 背景与雾：恢复验证过的低模夜色（亮中性光会让 Kenney 灰路过曝/欠曝失衡）
@@ -38,6 +40,8 @@ export class SceneCore {
     container.appendChild(this.renderer.domElement);
 
     this.setupLights();
+    // 大气天空穹顶：核心图形学考点，替换纯色夜空背景
+    this.scene.add(this.sky.mesh);
     // 地面网格已由 Scenery 的点阵地台 shader 取代，避免蓝色 GridHelper 与之冲突
 
     window.addEventListener('resize', this.handleResize);
