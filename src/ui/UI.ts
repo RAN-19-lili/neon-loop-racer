@@ -6,12 +6,16 @@ export interface HudData {
   totalLaps: number;
   time: number;
   bestLap: number | null;
+  rank: number;
+  totalRacers: number;
 }
 
 export interface ResultData {
   totalTime: number;
   bestLap: number | null;
   totalLaps: number;
+  rank: number;
+  totalRacers: number;
 }
 
 /** 把秒格式化成 mm:ss.cc */
@@ -33,6 +37,7 @@ export class UI {
   private readonly result: HTMLElement;
   private readonly toast: HTMLElement;
   private readonly menuBest: HTMLElement;
+  private readonly rank: HTMLElement;
   private readonly speed: HTMLElement;
   private readonly lap: HTMLElement;
   private readonly time: HTMLElement;
@@ -44,13 +49,14 @@ export class UI {
     root.innerHTML = `
       <div class="panel" id="menu">
         <h1>NEON LOOP RACER</h1>
-        <p>低模环岛竞速 · 完成 3 圈冲线</p>
+        <p>低模环岛竞速 · 与 4 名 AI 对手争夺名次 · 完成 3 圈冲线</p>
         <p class="hint">WASD / 方向键 驾驶　空格 手刹漂移　R 回正　C 切换镜头</p>
         <p class="best" id="menuBest"></p>
         <button id="startBtn">开始比赛</button>
       </div>
       <div class="countdown" id="countdown"></div>
       <div class="hud" id="hud">
+        <div class="hud-item">名次<b id="hudRank">1 / 5</b></div>
         <div class="hud-item">速度<b id="hudSpeed">0 km/h</b></div>
         <div class="hud-item">圈数<b id="hudLap">1 / 3</b></div>
         <div class="hud-item">用时<b id="hudTime">00:00.00</b></div>
@@ -71,6 +77,7 @@ export class UI {
     this.result = this.el('result');
     this.toast = this.el('toast');
     this.menuBest = this.el('menuBest');
+    this.rank = this.el('hudRank');
     this.speed = this.el('hudSpeed');
     this.lap = this.el('hudLap');
     this.time = this.el('hudTime');
@@ -112,6 +119,7 @@ export class UI {
   }
 
   updateHud(data: HudData): void {
+    this.rank.textContent = `${data.rank} / ${data.totalRacers}`;
     this.speed.textContent = `${Math.round(data.speedKmh)} km/h`;
     this.lap.textContent = `${Math.min(data.lap, data.totalLaps)} / ${data.totalLaps}`;
     this.time.textContent = formatTime(data.time);
@@ -122,7 +130,7 @@ export class UI {
     this.hud.style.display = 'none';
     this.result.classList.remove('hidden');
     this.resultBody.innerHTML = `
-      名次：第 1 名（单人练习赛）<br>
+      <strong>名次：第 ${data.rank} 名 / ${data.totalRacers} 人</strong><br>
       总用时：${formatTime(data.totalTime)}<br>
       最快单圈：${data.bestLap ? formatTime(data.bestLap) : '—'}<br>
       完成圈数：${data.totalLaps}

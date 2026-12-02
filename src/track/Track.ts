@@ -205,6 +205,37 @@ export class Track {
     };
   }
 
+  /** 赛道总弧长（米），AI 用它把速度换算成每秒推进的 t 增量 */
+  get length(): number {
+    return this.curve.getLength();
+  }
+
+  /** 按归一化弧长 t 取赛道上的位置与朝向，供 AI 沿中心线巡道 */
+  getPointAt(t: number): { point: THREE.Vector3; tangent: THREE.Vector3 } {
+    const wrapped = ((t % 1) + 1) % 1;
+    return {
+      point: this.curve.getPointAt(wrapped),
+      tangent: this.curve.getTangentAt(wrapped).normalize(),
+    };
+  }
+
+  /** 把世界坐标投影成最近的赛道弧长 t（0~1），名次排序用 */
+  getProgress(point: THREE.Vector3): number {
+    let bestDistance = Infinity;
+    let bestIndex = 0;
+    for (let i = 0; i < this.samples.length; i++) {
+      const sample = this.samples[i];
+      const dx = point.x - sample.point.x;
+      const dz = point.z - sample.point.z;
+      const distanceSq = dx * dx + dz * dz;
+      if (distanceSq < bestDistance) {
+        bestDistance = distanceSq;
+        bestIndex = i;
+      }
+    }
+    return bestIndex / this.samples.length;
+  }
+
   /** 找最近的赛道采样点（脱界判定与回正都用它） */
   getNearestSample(point: THREE.Vector3): { distance: number; sample: TrackSample } {
     let bestDistance = Infinity;

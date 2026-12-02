@@ -4,6 +4,7 @@ import { CameraRig } from './CameraRig';
 import { SceneCore } from './Scene';
 import { Track } from '../track/Track';
 import { Vehicle, type DriveInput } from '../vehicle/Vehicle';
+import { RivalField } from '../ai/Rival';
 import { formatTime, UI } from '../ui/UI';
 
 type GameState = 'menu' | 'countdown' | 'racing' | 'finished';
@@ -18,6 +19,7 @@ export class Game {
   private readonly world: CANNON.World;
   private readonly track: Track;
   private readonly vehicle: Vehicle;
+  private readonly rivals: RivalField;
   private readonly ui: UI;
 
   private state: GameState = 'menu';
@@ -47,6 +49,9 @@ export class Game {
     this.vehicle.reset(start.position, start.yaw);
     this.vehicle.syncMesh(0);
     this.core.scene.add(this.vehicle.mesh);
+
+    // AI 对手车队：沿样条巡道，参与名次排序
+    this.rivals = new RivalField(this.track, this.core.scene);
 
     this.rig = new CameraRig(this.core.camera);
     this.rig.update(this.vehicle.mesh, 1, 0);
@@ -104,6 +109,8 @@ export class Game {
     this.vehicle.syncMesh(dt);
 
     if (this.state === 'racing') {
+      // AI 推进：传入所有车的进度供避让判断
+      this.rivals.update(dt, { progress: this.playerProgress, lane: 0 });
       this.checkTrackBounds();
       this.checkCheckpoints();
       this.ui.updateHud({
@@ -112,10 +119,24 @@ export class Game {
         totalLaps: GAME_CONFIG.totalLaps,
         time: this.raceTime,
         bestLap: this.bestLap,
+        rank: this.calculateRank(),
+        totalRacers: GAME_CONFIG.ai.count + 1,
       });
     }
 
     this.rig.update(this.vehicle.mesh, dt, this.vehicle.speed);
+  }
+
+  /** 玩家全局进度，口径与 AI 一致：已完成圈数 + 当前圈弧长比例 */
+  private get playerProgress(): number {
+    return (this.lap - 1) + this.track.getProgress(this.vehicle.mesh.position);
+  }
+
+  /** 名次：把所有车的全局进度降序排序，找玩家所在位置 */
+  private calculateRank(): number {
+    const all = [this.playerProgress, ...this.rivals.rivals.map((r) => r.progress)];
+    const sorted = [...all].sort((a, b) => b - a);
+    return sorted.indexOf(this.playerProgress) + 1;
   }
 
   private readInput(): DriveInput {
@@ -177,6 +198,8 @@ export class Game {
       totalTime: this.raceTime,
       bestLap: this.bestLap,
       totalLaps: GAME_CONFIG.totalLaps,
+      rank: this.calculateRank(),
+      totalRacers: GAME_CONFIG.ai.count + 1,
     });
   }
 
@@ -203,6 +226,7 @@ export class Game {
     this.lap = 1;
     this.nextCheckpoint = 1;
     this.lastCountdownShown = Number.NaN;
+    this.rivals.reset();
   }
 
   private loadBest(): number | null {

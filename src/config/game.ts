@@ -30,6 +30,16 @@ export const GAME_CONFIG = {
     uvRepeat: 18, // 路面 shader 纹理重复次数
   },
 
+  // AI 对手（借鉴 LibreCorsa 的分级思路：不同 skill 对应不同速度）
+  ai: {
+    count: 4, // AI 对手数量
+    baseSpeed: 25, // 基准速度 m/s（玩家最高 34，保证可超越）
+    lapSpeedUp: 0.6, // 每圈提速 m/s，随圈数增加难度
+    speedJitter: 1.5, // 速度随机波动幅度 m/s
+    laneOffset: 3.2, // 相对中心线的车道偏移，避免 AI 重叠
+    avoidDistance: 9, // 前车距离小于此值时尝试避让
+  },
+
   // 本地存档 key（零成本加分项）
   storageKey: 'neon-loop-racer-best',
 } as const;
