@@ -95,6 +95,14 @@ export class UI {
     return node;
   }
 
+  /** 隐藏所有面板（俯视观察模式用，仅查看场景，不影响玩法） */
+  hideAll(): void {
+    this.menu.classList.add('hidden');
+    this.result.classList.add('hidden');
+    this.hud.style.display = 'none';
+    this.countdown.style.display = 'none';
+  }
+
   showMenu(bestLap: number | null): void {
     this.menu.classList.remove('hidden');
     this.result.classList.add('hidden');

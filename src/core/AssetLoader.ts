@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /**
  * GLB 资源加载器：一次性预加载所需模型并缓存。
@@ -10,31 +11,51 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
  * 这样沿样条定位时只需设置 position / yaw / scale，不必关心 Kenney 的导出偏移。
  */
 export const USED_MODELS = [
+  // 地面 / 路面
   'grass',
   'roadStraight',
   'roadStart',
+  'roadStartPositions',
+  'roadCornerLargeSandInner', // 沙地缓冲区（Sample.png 弯道米黄地块）
+  // 路缘 / 护栏
   'barrierRed',
   'barrierWhite',
   'barrierWall',
   'rail',
   'fenceStraight',
+  'fenceCurved',
+  // 赛道设施
+  'overhead', // 门架
+  'overheadRound', // 隧道拱门
+  'overheadLights',
+  'pylon',
+  'billboard',
+  'billboardLow',
+  'bannerTowerRed',
+  'bannerTowerGreen',
+  'flagCheckers',
+  'flagRed',
+  'radarEquipment',
+  // 树 / 灯
   'treeLarge',
   'treeSmall',
   'lightPostModern',
   'lightPostLarge',
+  // 看台（Sample.png 弧形大看台 + 直排看台）
   'grandStand',
+  'grandStandAwning',
   'grandStandCovered',
-  'tent',
-  'tentRoof',
-  'billboard',
-  'bannerTowerRed',
-  'bannerTowerGreen',
-  'flagCheckers',
+  'grandStandCoveredRound',
+  'grandStandRound',
+  // 维修站建筑群
   'pitsGarage',
+  'pitsGarageCorner',
   'pitsOffice',
-  'overhead',
-  'pylon',
-  'radarEquipment',
+  'pitsOfficeCorner',
+  // 帐篷（红/绿）
+  'tent',
+  'tentLong',
+  'tentRoof',
 ] as const;
 
 export type ModelName = (typeof USED_MODELS)[number];
@@ -120,23 +141,47 @@ export class AssetLoader {
     return wrapper;
   }
 
-  /** 取已归一化的几何体，供 InstancedMesh 批量渲染 */
+  /**
+   * 取已归一化的几何体，供 InstancedMesh 批量渲染。
+   * 注意：Kenney 的路面块是「一个 mesh 多个 primitive」，GLTFLoader 会加载成
+   * 带 geometry.groups 的 Mesh + 材质数组（如 roadStraight 有草边/灰边/深灰路面
+   * 三种材质）。必须完整保留 groups 与材质数组，否则整块路会被染成第一种颜色。
+   */
   static instanced(name: ModelName): InstancedTemplate {
     const template = this.require(name);
-    let mesh: THREE.Mesh | null = null;
-    template.scene.traverse((obj) => {
-      if (obj instanceof THREE.Mesh && !mesh) mesh = obj;
-    });
-    if (!mesh) throw new Error(`模型 ${name} 不含网格`);
-    const source = mesh as THREE.Mesh;
-
-    // 把模型内部的变换烘进几何体，保证实例矩阵直接对应世界位置
     template.scene.updateMatrixWorld(true);
-    const geometry = source.geometry.clone();
-    geometry.applyMatrix4(source.matrixWorld);
-    geometry.translate(template.offset.x, template.offset.y, template.offset.z);
 
-    return { geometry, material: source.material, size: template.size.clone() };
+    // GLTFLoader 会把「一个 mesh 多个 primitive」拆成多个子 Mesh，
+    // 每个子 Mesh 一种材质（如 roadStraight = 草边/灰边/深灰路面 3 个）。
+    // 必须把它们的几何体合并成一个带 groups 的 geometry，并按顺序返回材质数组，
+    // InstancedMesh 才能逐组用对应材质渲染。
+    const parts: THREE.Mesh[] = [];
+    template.scene.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) parts.push(obj);
+    });
+    if (parts.length === 0) throw new Error(`模型 ${name} 不含网格`);
+
+    const geometries = parts.map((part) => {
+      const g = part.geometry.clone();
+      g.applyMatrix4(part.matrixWorld);
+      g.translate(template.offset.x, template.offset.y, template.offset.z);
+      // 统一属性集，避免 mergeGeometries 因属性不一致失败
+      const keep = ['position', 'normal', 'uv'];
+      for (const key of Object.keys(g.attributes)) {
+        if (!keep.includes(key)) g.deleteAttribute(key);
+      }
+      return g;
+    });
+
+    const merged = mergeGeometries(geometries, true);
+    if (!merged) throw new Error(`模型 ${name} 几何体合并失败`);
+    const materials = parts.flatMap((part) =>
+      Array.isArray(part.material) ? part.material : [part.material],
+    );
+    const material: THREE.Material | THREE.Material[] =
+      materials.length === 1 ? materials[0] : materials;
+
+    return { geometry: merged, material, size: template.size.clone() };
   }
 
   static size(name: ModelName): THREE.Vector3 {

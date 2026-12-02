@@ -11,7 +11,7 @@ export class SceneCore {
   readonly clock = new THREE.Clock();
 
   constructor(private readonly container: HTMLElement) {
-    // 背景与雾：低模异星夜色
+    // 背景与雾：恢复验证过的低模夜色（亮中性光会让 Kenney 灰路过曝/欠曝失衡）
     this.scene.background = new THREE.Color(0x070914);
     this.scene.fog = new THREE.FogExp2(0x070914, 0.005);
 
@@ -38,7 +38,7 @@ export class SceneCore {
     container.appendChild(this.renderer.domElement);
 
     this.setupLights();
-    this.setupGroundGrid();
+    // 地面网格已由 Scenery 的点阵地台 shader 取代，避免蓝色 GridHelper 与之冲突
 
     window.addEventListener('resize', this.handleResize);
   }
@@ -60,15 +60,6 @@ export class SceneCore {
     sun.shadow.camera.far = 400;
     sun.shadow.bias = -0.0004;
     this.scene.add(sun);
-  }
-
-  /** 远景网格：给空旷场景一个空间参照，后续可替换为星云 shader */
-  private setupGroundGrid(): void {
-    const grid = new THREE.GridHelper(800, 80, 0x1d4a6b, 0x112338);
-    grid.position.y = -0.04;
-    (grid.material as THREE.Material).transparent = true;
-    (grid.material as THREE.Material).opacity = 0.55;
-    this.scene.add(grid);
   }
 
   private handleResize = (): void => {

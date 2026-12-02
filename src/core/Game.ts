@@ -22,6 +22,10 @@ export class Game {
   private readonly rivals: RivalField;
   private readonly ui: UI;
 
+  // 俯视观察模式（?view=top）：仅用于检查场景布局 / 答辩全景截图，
+  // 只接管相机，不影响驾驶、碰撞、圈数、名次等任何玩法逻辑。
+  private readonly spectator = new URLSearchParams(window.location.search).get('view') === 'top';
+
   private state: GameState = 'menu';
   private countdown = 0;
   private lastCountdownShown = Number.NaN;
@@ -62,7 +66,11 @@ export class Game {
     this.ui.onMenu = () => this.toMenu();
 
     this.bestLap = this.loadBest();
-    this.ui.showMenu(this.bestLap);
+    if (this.spectator) {
+      this.ui.hideAll();
+    } else {
+      this.ui.showMenu(this.bestLap);
+    }
     this.bindKeys();
   }
 
@@ -78,6 +86,26 @@ export class Game {
 
   private update(dt: number): void {
     this.track.update(dt);
+
+    // 俯视观察模式：相机固定俯瞰赛道全景，立即返回，玩法逻辑不推进
+    if (this.spectator) {
+      const c = this.track.getPointAt(0).point.clone();
+      // 用赛道采样中心作为俯瞰目标
+      let sx = 0;
+      let sz = 0;
+      for (const s of this.track.samples) {
+        sx += s.point.x;
+        sz += s.point.z;
+      }
+      sx /= this.track.samples.length;
+      sz /= this.track.samples.length;
+      c.set(sx, 0, sz);
+      this.core.camera.position.set(sx - 5, 95, sz + 95);
+      this.core.camera.lookAt(sx, 0, sz - 5);
+      this.core.camera.fov = 60;
+      this.core.camera.updateProjectionMatrix();
+      return;
+    }
 
     if (this.state === 'countdown') {
       this.vehicle.clearInput();
