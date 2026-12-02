@@ -3,6 +3,7 @@ import * as CANNON from 'cannon-es';
 import vertexShader from '../shaders/track.vert.glsl?raw';
 import fragmentShader from '../shaders/track.frag.glsl?raw';
 import { GAME_CONFIG } from '../config/game';
+import { TRACK_CONTROL_POINTS } from '../config/trackLayout';
 import { AssetLoader } from '../core/AssetLoader';
 import { Scenery } from './Scenery';
 
@@ -31,20 +32,13 @@ export class Track {
   private readonly halfWidth = GAME_CONFIG.track.width / 2;
 
   constructor() {
-    // 控制点：直道 + 长弯 + 回头弯，闭合后自然形成环岛
-    const controlPoints = [
-      new THREE.Vector3(0, 0, 0),
-      new THREE.Vector3(0, 0, -55),
-      new THREE.Vector3(20, 0, -100),
-      new THREE.Vector3(70, 0, -120),
-      new THREE.Vector3(120, 0, -95),
-      new THREE.Vector3(140, 0, -40),
-      new THREE.Vector3(125, 0, 20),
-      new THREE.Vector3(85, 0, 50),
-      new THREE.Vector3(35, 0, 45),
-      new THREE.Vector3(5, 0, 30),
-    ];
-    this.curve = new THREE.CatmullRomCurve3(controlPoints, true, 'catmullrom', 0.5);
+    // 真实赛道轮廓（LibreCorsa 的 okayama 赛道 2D 路线等比缩放）：
+    // 长直道 + 高速弯 + 发卡弯 + S 弯，不再是简单的圆形环岛。
+    // 用 centripetal 类型的 CatmullRom 避免急弯处自交（比 uniform 更稳定）。
+    const controlPoints = TRACK_CONTROL_POINTS.map(
+      ([x, z]) => new THREE.Vector3(x, 0, z),
+    );
+    this.curve = new THREE.CatmullRomCurve3(controlPoints, true, 'centripetal', 0.5);
 
     this.buildSamples();
     this.buildRoad();

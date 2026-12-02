@@ -6,6 +6,7 @@ import { Track } from '../track/Track';
 import { Vehicle, type DriveInput } from '../vehicle/Vehicle';
 import { RivalField } from '../ai/Rival';
 import { formatTime, UI } from '../ui/UI';
+import type { MapCar } from '../ui/MiniMap';
 
 type GameState = 'menu' | 'countdown' | 'racing' | 'finished';
 
@@ -155,9 +156,31 @@ export class Game {
         rank: this.calculateRank(),
         totalRacers: GAME_CONFIG.ai.count + 1,
       });
+      this.updateMiniMap();
     }
 
     this.rig.update(this.vehicle.mesh, dt, this.vehicle.speed);
+  }
+
+  /**
+   * 刷新 HUD 实时路线图：把玩家与所有 AI 的世界坐标/朝向收集起来。
+   * 用渲染网格的 mesh.rotation.y（与物理刚体同步），保证箭头朝向与车身一致。
+   */
+  private updateMiniMap(): void {
+    const cars: MapCar[] = this.rivals.rivals.map((rival) => ({
+      x: rival.mesh.position.x,
+      z: rival.mesh.position.z,
+      yaw: rival.mesh.rotation.y,
+      color: `#${rival.color.toString(16).padStart(6, '0')}`,
+    }));
+    cars.push({
+      x: this.vehicle.mesh.position.x,
+      z: this.vehicle.mesh.position.z,
+      yaw: this.vehicle.mesh.rotation.y,
+      color: '#ff2d95',
+      isPlayer: true,
+    });
+    this.ui.updateMiniMap(cars, this.lap, GAME_CONFIG.totalLaps);
   }
 
   /** 玩家全局进度，口径与 AI 一致：已完成圈数 + 当前圈弧长比例 */

@@ -1,4 +1,5 @@
 import './ui.css';
+import { MiniMap, type MapCar } from './MiniMap';
 
 export interface HudData {
   speedKmh: number;
@@ -43,6 +44,8 @@ export class UI {
   private readonly time: HTMLElement;
   private readonly best: HTMLElement;
   private readonly resultBody: HTMLElement;
+  private readonly minimap: HTMLElement;
+  private readonly miniMap: MiniMap;
   private toastTimer = 0;
 
   constructor(root: HTMLElement) {
@@ -61,6 +64,9 @@ export class UI {
         <div class="hud-item">圈数<b id="hudLap">1 / 3</b></div>
         <div class="hud-item">用时<b id="hudTime">00:00.00</b></div>
         <div class="hud-item">最快圈<b id="hudBest">--:--.--</b></div>
+      </div>
+      <div class="minimap" id="minimap">
+        <canvas id="minimapCanvas" width="260" height="200"></canvas>
       </div>
       <div class="toast" id="toast"></div>
       <div class="panel hidden" id="result">
@@ -83,6 +89,8 @@ export class UI {
     this.time = this.el('hudTime');
     this.best = this.el('hudBest');
     this.resultBody = this.el('resultBody');
+    this.minimap = this.el('minimap');
+    this.miniMap = new MiniMap(this.el('minimapCanvas') as HTMLCanvasElement);
 
     this.el('startBtn').addEventListener('click', () => this.onStart?.());
     this.el('restartBtn').addEventListener('click', () => this.onRestart?.());
@@ -100,6 +108,7 @@ export class UI {
     this.menu.classList.add('hidden');
     this.result.classList.add('hidden');
     this.hud.style.display = 'none';
+    this.minimap.style.display = 'none';
     this.countdown.style.display = 'none';
   }
 
@@ -107,6 +116,7 @@ export class UI {
     this.menu.classList.remove('hidden');
     this.result.classList.add('hidden');
     this.hud.style.display = 'none';
+    this.minimap.style.display = 'none';
     this.countdown.style.display = 'none';
     this.menuBest.textContent = bestLap ? `本地最快圈：${formatTime(bestLap)}` : '暂无本地记录';
   }
@@ -124,6 +134,7 @@ export class UI {
     this.menu.classList.add('hidden');
     this.result.classList.add('hidden');
     this.hud.style.display = 'flex';
+    this.minimap.style.display = 'block';
   }
 
   updateHud(data: HudData): void {
@@ -134,8 +145,14 @@ export class UI {
     this.best.textContent = data.bestLap ? formatTime(data.bestLap) : '--:--.--';
   }
 
+  /** 每帧刷新路线图：传入所有赛车的世界坐标与朝向 */
+  updateMiniMap(cars: MapCar[], lap: number, totalLaps: number): void {
+    this.miniMap.render(cars, lap, totalLaps);
+  }
+
   showResult(data: ResultData): void {
     this.hud.style.display = 'none';
+    this.minimap.style.display = 'none';
     this.result.classList.remove('hidden');
     this.resultBody.innerHTML = `
       <strong>名次：第 ${data.rank} 名 / ${data.totalRacers} 人</strong><br>

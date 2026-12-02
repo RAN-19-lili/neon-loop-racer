@@ -141,6 +141,26 @@ button.secondary:hover {
   color: #fff;
 }
 
+/* 实时路线图：右下角固定，简约俯视赛道轮廓 + 赛车位置 */
+.minimap {
+  position: absolute;
+  right: 20px;
+  bottom: 20px;
+  display: none;
+  padding: 6px;
+  background: rgba(6, 12, 24, 0.78);
+  border: 1px solid rgba(0, 229, 255, 0.4);
+  border-radius: 10px;
+  box-shadow: 0 0 24px rgba(0, 229, 255, 0.1);
+}
+
+.minimap canvas {
+  display: block;
+  width: 260px;
+  height: 200px;
+  border-radius: 6px;
+}
+
 .toast {
   position: absolute;
   left: 50%;

@@ -195,29 +195,61 @@ export class Scenery {
     }
   }
 
-  /** 红白路缘：两侧交替摆 barrierRed / barrierWhite，紧贴沥青边缘 */
+  /**
+   * 红白路缘：两侧交替摆 barrierRed / barrierWhite，紧贴沥青边缘。
+   * 2400m 赛道需要约 3000 个路缘块，逐个 Group 会严重掉帧，
+   * 因此改用 InstancedMesh 批量渲染（图形学考点：实例化渲染）。
+   */
   private buildCurbs(): void {
     const curbLength = 1.6;
     const count = Math.ceil(this.track.length / curbLength);
-    for (const sideSign of [-1, 1]) {
+    const total = count * 2;
+
+    // 红白各一个 InstancedMesh；先统计各自数量
+    const redTemplate = AssetLoader.instanced('barrierRed');
+    const whiteTemplate = AssetLoader.instanced('barrierWhite');
+    // 每个 side 独立按 i 奇偶交替，奇数 count 时红色比白色多一个
+    const redCount = 2 * Math.ceil(count / 2);
+    const whiteCount = 2 * Math.floor(count / 2);
+    const redMesh = new THREE.InstancedMesh(
+      redTemplate.geometry, redTemplate.material, redCount,
+    );
+    const whiteMesh = new THREE.InstancedMesh(
+      whiteTemplate.geometry, whiteTemplate.material, whiteCount,
+    );
+    const dummy = new THREE.Object3D();
+    let ri = 0;
+    let wi = 0;
+
+    for (let sideIndex = 0; sideIndex < 2; sideIndex++) {
+      const sideSign = sideIndex === 0 ? -1 : 1;
       for (let i = 0; i < count; i++) {
         const t = (i + 0.5) / count;
         const { point, tangent } = this.track.getPointAt(t);
         const side = new THREE.Vector3().crossVectors(tangent, UP).normalize();
-        const name: ModelName = i % 2 === 0 ? 'barrierRed' : 'barrierWhite';
-        const curb = AssetLoader.get(name);
         const offset = sideSign * (this.halfWidth + 0.35);
-        curb.position.set(
+        dummy.position.set(
           point.x + side.x * offset,
           0.02,
           point.z + side.z * offset,
         );
-        curb.rotation.y = Math.atan2(-tangent.x, -tangent.z);
-        const size = AssetLoader.size(name);
-        curb.scale.set(0.7 / size.x, 0.55 / size.y, curbLength / size.z);
-        this.group.add(curb);
+        dummy.rotation.set(0, Math.atan2(-tangent.x, -tangent.z), 0);
+        // 实例化几何体保留模型原始尺寸，需按原始 size 归一到目标世界尺寸
+        const isRed = i % 2 === 0;
+        const tpl = isRed ? redTemplate : whiteTemplate;
+        dummy.scale.set(0.7 / tpl.size.x, 0.55 / tpl.size.y, curbLength / tpl.size.z);
+        dummy.updateMatrix();
+        if (isRed) redMesh.setMatrixAt(ri++, dummy.matrix);
+        else whiteMesh.setMatrixAt(wi++, dummy.matrix);
       }
     }
+    redMesh.count = ri;
+    whiteMesh.count = wi;
+    redMesh.instanceMatrix.needsUpdate = true;
+    whiteMesh.instanceMatrix.needsUpdate = true;
+    redMesh.frustumCulled = false;
+    whiteMesh.frustumCulled = false;
+    this.group.add(redMesh, whiteMesh);
   }
 
   /** 起跑线：roadStart 覆盖 t=0 处，带黑白格与灯柱 */

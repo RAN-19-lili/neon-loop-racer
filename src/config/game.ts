@@ -20,14 +20,14 @@ export const GAME_CONFIG = {
     wheelRadius: 0.38,
   },
 
-  // 赛道设定
+  // 赛道设定（真实赛道轮廓：OKAYAMA CIRCUIT，周长约 2400m）
   track: {
-    width: 14, // 路面宽度
-    samples: 420, // 曲线采样密度（闭合环道）
-    checkpointCount: 8, // 检查点数量
-    checkpointRadius: 9, // 判定半径
+    width: 13, // 路面宽度（略收窄以适配真实赛道的发卡弯，避免自交）
+    samples: 900, // 曲线采样密度（2400m 赛道，每约 2.7m 一个采样点）
+    checkpointCount: 12, // 检查点数量（覆盖长直道与各弯角）
+    checkpointRadius: 14, // 判定半径（采样点更稀，需略放大以保证不漏判）
     offTrackMargin: 3, // 超出路面多少米触发回正
-    uvRepeat: 18, // 路面 shader 纹理重复次数
+    uvRepeat: 80, // 路面 shader 纹理重复次数（赛道更长）
   },
 
   // AI 对手（借鉴 LibreCorsa 的分级思路：不同 skill 对应不同速度）
