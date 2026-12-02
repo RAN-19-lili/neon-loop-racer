@@ -3,6 +3,7 @@ import * as CANNON from 'cannon-es';
 import { GAME_CONFIG } from '../config/game';
 import carPaintVertex from '../shaders/carPaint.vert.glsl?raw';
 import carPaintFragment from '../shaders/carPaint.frag.glsl?raw';
+import { AssetLoader } from '../core/AssetLoader';
 
 export interface DriveInput {
   throttle: number; // 0 ~ 1
@@ -72,16 +73,17 @@ export class Vehicle {
     });
   }
 
-  /** 用基础几何体拼低模跑车，避免外部 glb 路径与版权问题 */
+  /** 用 Kenney raceCarRed GLB 替换程序化车身，保留车漆 shader 与轮子动画 */
   private buildMesh(): void {
-    // 车漆：自定义 GLSL，金属清漆 + 环境反射 + 扫光
+    // 红漆：自定义 GLSL（Q1 图形学考点）——金属清漆 + 环境反射 + 扫光。
+    // 基准色取模型自带红漆 0xe85553，让成品车仍是 Kenney 赛车外观。
     const paint = this.createPaint({
-      color: 0xff2d95,
+      color: 0xe85553,
       metalness: 0.85,
       roughness: 0.22,
       envTint: 0xffffff,
       sweep: 0.9,
-      emissive: 0.05,
+      emissive: 0.04,
     });
     // 座舱玻璃：深色低粗糙，反射更强
     const glass = this.createPaint({
@@ -92,7 +94,7 @@ export class Vehicle {
       sweep: 0.35,
       emissive: 0.0,
     });
-    // 尾翼/车灯：自发光霓虹，车漆 shader 的 uEmissive 分支
+    // 霓虹标识：青色自发光条，避免红车与红色 AI 撞色，也是玩家车辨识色
     const neon = this.createPaint({
       color: 0x00e5ff,
       metalness: 0.4,
@@ -101,65 +103,30 @@ export class Vehicle {
       sweep: 0.2,
       emissive: 1.2,
     });
-    const tireMat = new THREE.MeshStandardMaterial({ color: 0x11131e, roughness: 0.9 });
 
-    const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.55, 3.6), paint);
-    chassis.position.y = 0.05;
-    chassis.castShadow = true;
+    // 车身：按 GLB 材质名把红漆/玻璃替换为自定义 shader，其余（黑件）保留原材质
+    const car = AssetLoader.getCar('raceCarRed');
+    for (const part of car.body) {
+      const mat = part.material as THREE.MeshStandardMaterial;
+      if (mat.name === 'red') part.material = paint;
+      else if (mat.name === 'glass') part.material = glass;
+      this.mesh.add(part);
+    }
 
-    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.5, 1.7), glass);
-    cabin.position.set(0, 0.48, 0.15);
-    cabin.castShadow = true;
+    // 车尾霓虹识别条（模型本身无尾翼，用细条保留玩家青色标识 + uEmissive 考点）
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.07, 0.12), neon);
+    strip.position.set(0, 0.32, 1.72);
+    this.mesh.add(strip);
 
-    const wing = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.1, 0.45), neon);
-    wing.position.set(0, 0.45, 1.62);
-
-    const headlightGeo = new THREE.BoxGeometry(0.42, 0.12, 0.08);
-    const headLeft = new THREE.Mesh(headlightGeo, neon);
-    headLeft.position.set(-0.55, 0.08, -1.83);
-    const headRight = headLeft.clone();
-    headRight.position.x = 0.55;
-
-    const brakeMat = new THREE.MeshStandardMaterial({
-      color: 0xff3b3b,
-      emissive: 0xff2020,
-      emissiveIntensity: 1.5,
-    });
-    const tailGeo = new THREE.BoxGeometry(0.4, 0.12, 0.08);
-    const tailLeft = new THREE.Mesh(tailGeo, brakeMat);
-    tailLeft.position.set(-0.55, 0.12, 1.83);
-    const tailRight = tailLeft.clone();
-    tailRight.position.x = 0.55;
-
-    this.mesh.add(chassis, cabin, wing, headLeft, headRight, tailLeft, tailRight);
-
-    // 四个轮子：pivot 负责转向，spinner 负责滚动
-    const tireGeo = new THREE.CylinderGeometry(
-      GAME_CONFIG.vehicle.wheelRadius,
-      GAME_CONFIG.vehicle.wheelRadius,
-      0.26,
-      12,
-    );
-    const spokeGeo = new THREE.BoxGeometry(0.08, 0.46, 0.08);
-    const wheelX = 1.02;
-    const wheelZ = 1.18;
-    const wheelY = -0.22;
-
-    for (const [x, z] of [
-      [-wheelX, -wheelZ],
-      [wheelX, -wheelZ],
-      [-wheelX, wheelZ],
-      [wheelX, wheelZ],
-    ]) {
+    // 四个轮子：pivot 负责转向（前两轮），spinner 负责滚动。
+    // GLB 轮子几何体已按轮心归零，直接挂到 spinner 下即可原地滚动。
+    const order = ['frontLeft', 'frontRight', 'backLeft', 'backRight'] as const;
+    for (const key of order) {
+      const wheel = car.wheels[key];
       const pivot = new THREE.Group();
-      pivot.position.set(x, wheelY, z);
-      // spinner 绕 X 轴滚动；tire 自身绕 Z 轴转 90° 把圆柱轴摆成轮轴
+      pivot.position.copy(wheel.center);
       const spinner = new THREE.Group();
-      const tire = new THREE.Mesh(tireGeo, tireMat);
-      tire.rotation.z = Math.PI / 2;
-      tire.castShadow = true;
-      const spoke = new THREE.Mesh(spokeGeo, neon);
-      spinner.add(tire, spoke);
+      spinner.add(wheel.group);
       pivot.add(spinner);
       this.mesh.add(pivot);
       this.wheelPivots.push(pivot);

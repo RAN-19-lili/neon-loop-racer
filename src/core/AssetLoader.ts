@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { GAME_CONFIG } from '../config/game';
 
 /**
  * GLB 资源加载器：一次性预加载所需模型并缓存。
@@ -56,9 +57,18 @@ export const USED_MODELS = [
   'tent',
   'tentLong',
   'tentRoof',
+  // 玩家车模型（Kenney raceCarRed，替换程序化拼装车身）
+  'raceCarRed',
 ] as const;
 
 export type ModelName = (typeof USED_MODELS)[number];
+
+/** 组装成品车轮子的槽位（每组含轮胎/轮毂多个 primitive） */
+export interface CarWheel {
+  group: THREE.Group;
+  /** 轮心在车身本地坐标系中的位置，供 pivot 定位 */
+  center: THREE.Vector3;
+}
 
 interface Template {
   scene: THREE.Group;
@@ -182,6 +192,91 @@ export class AssetLoader {
       materials.length === 1 ? materials[0] : materials;
 
     return { geometry: merged, material, size: template.size.clone() };
+  }
+
+  /**
+   * 取玩家车模型：按 GLB 节点名拆出车身与四个轮子，烘进本地几何体并归一化。
+   *
+   * 归一化三步（保证与原来的程序化车尺度/朝向一致，物理碰撞盒无需改）：
+   *   1. 模型车头朝 +Z，绕 Y 翻转 180° → 车头朝 -Z（与 Vehicle 的 forward 一致）；
+   *   2. 整车放大约 2.67 倍 → 车长 3.6m、轮径 0.38m，与 GAME_CONFIG.vehicle 对齐；
+   *   3. 下移使轮胎底落在本地 y=-0.6（rideHeight 0.6 时正好接地）。
+   *
+   * 车身 3 个 primitive（黑件/红漆/玻璃）各自保留材质，Vehicle 会给红漆组
+   * 套自定义车漆 shader（Q1 图形学考点）；轮子每组保留独立对象供转向/滚动动画。
+   */
+  static getCar(name: ModelName): {
+    body: THREE.Mesh[];
+    wheels: Record<'frontLeft' | 'frontRight' | 'backLeft' | 'backRight', CarWheel>;
+  } {
+    const template = this.require(name);
+    const scene = template.scene;
+    scene.updateMatrixWorld(true);
+
+    // 目标尺度：车长对齐碰撞盒全长（半长 1.8 → 全长 3.6m）
+    const targetLength = 1.8 * 2;
+    const box = new THREE.Box3().setFromObject(scene);
+    const center = box.getCenter(new THREE.Vector3());
+    const size = box.getSize(new THREE.Vector3());
+    const scale = targetLength / size.z;
+
+    // 整车居中 → 缩放 → 翻转车头 → 下移到轮胎接地高度
+    const bake = new THREE.Matrix4()
+      .makeTranslation(-center.x, -box.min.y, -center.z)
+      .premultiply(new THREE.Matrix4().makeScale(scale, scale, scale))
+      .premultiply(new THREE.Matrix4().makeRotationY(Math.PI))
+      .premultiply(new THREE.Matrix4().makeTranslation(0, -GAME_CONFIG.vehicle.rideHeight, 0));
+
+    const body: THREE.Mesh[] = [];
+    const wheelParts: Record<string, { objects: THREE.Mesh[]; center: THREE.Vector3 }> = {};
+
+    scene.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      const nodeName = obj.name;
+      const geometry = obj.geometry.clone();
+      geometry.applyMatrix4(obj.matrixWorld);
+      // 烘偏移时只用 position/normal/uv，避免不同 primitive 属性集不一致
+      const keep = ['position', 'normal', 'uv'];
+      for (const key of Object.keys(geometry.attributes)) {
+        if (!keep.includes(key)) geometry.deleteAttribute(key);
+      }
+      geometry.applyMatrix4(bake);
+      const mesh = new THREE.Mesh(geometry, obj.material);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+
+      if (/wheel/i.test(nodeName)) {
+        const key = nodeName.toLowerCase().includes('frontleft') ? 'frontLeft'
+          : nodeName.toLowerCase().includes('frontright') ? 'frontRight'
+          : nodeName.toLowerCase().includes('backleft') ? 'backLeft'
+          : 'backRight';
+        (wheelParts[key] ??= { objects: [], center: new THREE.Vector3() }).objects.push(mesh);
+      } else {
+        body.push(mesh);
+      }
+    });
+
+    // 每个轮子的几何体以轮心为原点，group 挂到 pivot/spinner 上即可原地滚动
+    const wheels = {} as Record<'frontLeft' | 'frontRight' | 'backLeft' | 'backRight', CarWheel>;
+    for (const [key, part] of Object.entries(wheelParts)) {
+      const wheelBox = new THREE.Box3();
+      part.objects.forEach((m) => wheelBox.union(new THREE.Box3().setFromBufferAttribute(
+        m.geometry.getAttribute('position') as THREE.BufferAttribute,
+      )));
+      const wheelCenter = wheelBox.getCenter(new THREE.Vector3());
+      const group = new THREE.Group();
+      for (const mesh of part.objects) {
+        mesh.geometry.translate(-wheelCenter.x, -wheelCenter.y, -wheelCenter.z);
+        group.add(mesh);
+      }
+      wheels[key as keyof typeof wheels] = { group, center: wheelCenter };
+    }
+
+    const required = ['frontLeft', 'frontRight', 'backLeft', 'backRight'];
+    if (required.some((k) => !wheels[k as keyof typeof wheels])) {
+      throw new Error(`玩家车模型 ${name} 轮子节点解析不完整: ${Object.keys(wheelParts).join(',')}`);
+    }
+    return { body, wheels };
   }
 
   static size(name: ModelName): THREE.Vector3 {
