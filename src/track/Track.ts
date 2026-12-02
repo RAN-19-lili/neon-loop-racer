@@ -3,6 +3,8 @@ import * as CANNON from 'cannon-es';
 import vertexShader from '../shaders/track.vert.glsl?raw';
 import fragmentShader from '../shaders/track.frag.glsl?raw';
 import { GAME_CONFIG } from '../config/game';
+import { AssetLoader } from '../core/AssetLoader';
+import { Scenery } from './Scenery';
 
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -21,8 +23,9 @@ export class Track {
   private readonly uniforms = {
     uTime: { value: 0 },
     uRepeat: { value: GAME_CONFIG.track.uvRepeat },
-    uBaseColor: { value: new THREE.Color(0x141a2e) },
-    uFlowColor: { value: new THREE.Color(0x00e5ff) },
+    // Kenney 沥青铺在上层，这里作为缝隙透出的低调能量底层，不再喧宾夺主
+    uBaseColor: { value: new THREE.Color(0x0e1418) },
+    uFlowColor: { value: new THREE.Color(0x0d2c33) },
   };
 
   private readonly halfWidth = GAME_CONFIG.track.width / 2;
@@ -45,10 +48,16 @@ export class Track {
 
     this.buildSamples();
     this.buildRoad();
-    this.buildCurbs();
     this.buildCheckpoints();
-    this.buildDecorations();
+
+    // 视觉层：用 Kenney 低模素材替换原来的霓虹路缘与石柱。
+    // 样条、检查点坐标、物理边界等逻辑完全不受影响。
+    this.scenery = new Scenery(this);
+    this.group.add(this.scenery.group);
   }
+
+  /** Kenney 低模场景（地面/路面/路缘/护栏/装饰/远景） */
+  readonly scenery: Scenery;
 
   /** 按弧长均匀采样，供定位、回正与检查点使用 */
   private buildSamples(): void {
@@ -74,11 +83,13 @@ export class Track {
       const sample = this.samples[i % count];
       const side = new THREE.Vector3().crossVectors(sample.tangent, UP).normalize();
 
+      // 略沉到 Kenney 沥青路面之下：shader 保留作底层能量纹路（Q1 考点），
+      // 视觉主体交给 Scenery 的沥青拼块，缝隙处会透出流光。
       positions.push(
-        sample.point.x - side.x * this.halfWidth, 0.02, sample.point.z - side.z * this.halfWidth,
+        sample.point.x - side.x * this.halfWidth, -0.05, sample.point.z - side.z * this.halfWidth,
       );
       positions.push(
-        sample.point.x + side.x * this.halfWidth, 0.02, sample.point.z + side.z * this.halfWidth,
+        sample.point.x + side.x * this.halfWidth, -0.05, sample.point.z + side.z * this.halfWidth,
       );
       uvs.push(0, t, 1, t);
     }
@@ -109,39 +120,6 @@ export class Track {
     this.group.add(road);
   }
 
-  /** 两侧霓虹路缘：用最基础的带状网格，后续可换成发光材质 */
-  private buildCurbs(): void {
-    this.buildRibbon(-this.halfWidth - 0.7, -this.halfWidth, 0.05, 0xff2d95);
-    this.buildRibbon(this.halfWidth, this.halfWidth + 0.7, 0.05, 0x00e5ff);
-  }
-
-  private buildRibbon(from: number, to: number, y: number, color: number): void {
-    const count = GAME_CONFIG.track.samples;
-    const positions: number[] = [];
-    const indices: number[] = [];
-
-    for (let i = 0; i <= count; i++) {
-      const sample = this.samples[i % count];
-      const side = new THREE.Vector3().crossVectors(sample.tangent, UP).normalize();
-      positions.push(
-        sample.point.x + side.x * from, y, sample.point.z + side.z * from,
-        sample.point.x + side.x * to, y, sample.point.z + side.z * to,
-      );
-    }
-    for (let i = 0; i < count; i++) {
-      const a = i * 2;
-      indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
-    }
-
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    geometry.setIndex(indices);
-    geometry.computeVertexNormals();
-
-    const material = new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide });
-    this.group.add(new THREE.Mesh(geometry, material));
-  }
-
   /** 检查点门：按顺序通过才算有效圈 */
   private buildCheckpoints(): void {
     const count = GAME_CONFIG.track.checkpointCount;
@@ -154,46 +132,14 @@ export class Track {
       gate.position.set(point.x, 0, point.z);
       gate.rotation.y = Math.atan2(-sample.tangent.x, -sample.tangent.z);
 
-      const color = i % 2 === 0 ? 0x00e5ff : 0xff2d95;
-      const material = new THREE.MeshBasicMaterial({ color });
-      const postGeo = new THREE.BoxGeometry(0.25, 3.2, 0.25);
-      const left = new THREE.Mesh(postGeo, material);
-      left.position.set(-this.halfWidth, 1.6, 0);
-      const right = new THREE.Mesh(postGeo, material);
-      right.position.set(this.halfWidth, 1.6, 0);
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(this.halfWidth * 2, 0.18, 0.18), material);
-      bar.position.y = 3.2;
-      gate.add(left, right, bar);
+      // 门架视觉用 Kenney overhead 模型，与 Sample.png 的赛道门架风格统一。
+      // 坐标判定仍用 checkpoints[]，车辆驾驶/圈数逻辑完全不变。
+      const arch = AssetLoader.get('overhead');
+      const archSize = AssetLoader.size('overhead');
+      arch.scale.set((this.halfWidth * 2.2) / archSize.x, 1, 1);
+      gate.add(arch);
       this.group.add(gate);
     }
-  }
-
-  /** 外侧低模石柱：纯装饰，给速度感提供参照物 */
-  private buildDecorations(): void {
-    const geo = new THREE.ConeGeometry(1.3, 5, 5);
-    const material = new THREE.MeshStandardMaterial({
-      color: 0x2b3a63,
-      emissive: 0x101a33,
-      flatShading: true,
-    });
-    const count = 36;
-    const mesh = new THREE.InstancedMesh(geo, material, count);
-    const dummy = new THREE.Object3D();
-    for (let i = 0; i < count; i++) {
-      const sample = this.samples[Math.floor((i / count) * this.samples.length)];
-      const side = new THREE.Vector3().crossVectors(sample.tangent, UP).normalize();
-      const offset = this.halfWidth + 9 + (i % 3) * 3;
-      dummy.position.set(
-        sample.point.x + side.x * offset,
-        2.2,
-        sample.point.z + side.z * offset,
-      );
-      dummy.rotation.y = i * 0.7;
-      dummy.updateMatrix();
-      mesh.setMatrixAt(i, dummy.matrix);
-    }
-    mesh.castShadow = true;
-    this.group.add(mesh);
   }
 
   /** 起跑位置与朝向：车头 -Z 对齐赛道切线 */

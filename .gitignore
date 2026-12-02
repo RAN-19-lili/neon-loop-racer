@@ -6,3 +6,6 @@ dist/
 .workbuddy/
 .git-rewrite/
 *-check.png
+*-check*.png
+# 用户上传的原始素材包：GLB 已拷到 public/models，原始包不进仓库
+saichemoxing/
