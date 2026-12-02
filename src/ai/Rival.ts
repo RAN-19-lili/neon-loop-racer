@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import * as CANNON from 'cannon-es';
 import { GAME_CONFIG } from '../config/game';
 import type { Track } from '../track/Track';
 
@@ -12,6 +13,8 @@ const UP = new THREE.Vector3(0, 1, 0);
  */
 export class Rival {
   readonly mesh = new THREE.Group();
+  /** 运动学碰撞体：随样条移动，能挡住玩家车但不受玩家撞击影响路线 */
+  readonly body: CANNON.Body;
   readonly name: string;
   readonly color: number;
 
@@ -29,6 +32,7 @@ export class Rival {
   constructor(
     private readonly track: Track,
     index: number,
+    world: CANNON.World,
   ) {
     const cfg = GAME_CONFIG.ai;
     // 交错排布 Skill：第一辆最强，之后递减，形成档次
@@ -38,13 +42,22 @@ export class Rival {
     this.baseLane = (index % 2 === 0 ? 1 : -1) * cfg.laneOffset;
     this.lane = this.baseLane;
     this.speed = this.targetSpeed(1);
+
+    // 碰撞体：与玩家车同尺寸的运动学盒体，能挡住玩家但不受玩家撞击偏离路线
+    this.body = new CANNON.Body({
+      mass: 0,
+      type: CANNON.Body.KINEMATIC,
+      shape: new CANNON.Box(new CANNON.Vec3(0.95, 0.3, 1.8)),
+    });
+    world.addBody(this.body);
+
     this.buildMesh();
   }
 
   /** 按等级与圈数计算目标速度，叠加正弦波动 */
   private targetSpeed(lap: number): number {
     const cfg = GAME_CONFIG.ai;
-    const base = cfg.baseSpeed * (0.82 + this.skill * 0.18);
+    const base = cfg.baseSpeed * (1 - cfg.skillSpread + this.skill * cfg.skillSpread);
     const lapUp = (lap - 1) * cfg.lapSpeedUp;
     const jitter = Math.sin(this.phase) * cfg.speedJitter * (1 - this.skill * 0.5);
     return base + lapUp + jitter;
@@ -132,16 +145,21 @@ export class Rival {
     this.syncMesh();
   }
 
-  /** 把弧长进度与车道偏移换算成世界坐标与朝向 */
+  /** 把弧长进度与车道偏移换算成世界坐标与朝向，并同步物理碰撞体 */
   private syncMesh(): void {
     const { point, tangent } = this.track.getPointAt(this.t);
     const side = new THREE.Vector3().crossVectors(tangent, UP).normalize();
-    this.mesh.position.set(
-      point.x + side.x * this.lane,
-      GAME_CONFIG.vehicle.rideHeight,
-      point.z + side.z * this.lane,
-    );
-    this.mesh.rotation.y = Math.atan2(-tangent.x, -tangent.z);
+    const x = point.x + side.x * this.lane;
+    const z = point.z + side.z * this.lane;
+    const yaw = Math.atan2(-tangent.x, -tangent.z);
+
+    this.mesh.position.set(x, GAME_CONFIG.vehicle.rideHeight, z);
+    this.mesh.rotation.y = yaw;
+
+    // 运动学刚体随网格移动：直接对齐位置/朝向，标记 AABB 需重算以保证碰撞检测生效
+    this.body.position.set(x, GAME_CONFIG.vehicle.rideHeight, z);
+    this.body.quaternion.setFromEuler(0, yaw, 0);
+    this.body.aabbNeedsUpdate = true;
   }
 
   /** 全局进度 = 已完成圈数 + 当前圈弧长，用于名次排序 */
@@ -157,9 +175,10 @@ export class RivalField {
   constructor(
     track: Track,
     scene: THREE.Scene,
+    world: CANNON.World,
   ) {
     for (let i = 0; i < GAME_CONFIG.ai.count; i++) {
-      const rival = new Rival(track, i);
+      const rival = new Rival(track, i, world);
       rival.reset(i);
       this.rivals.push(rival);
       scene.add(rival.mesh);

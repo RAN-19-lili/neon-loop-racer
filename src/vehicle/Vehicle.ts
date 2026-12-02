@@ -175,6 +175,13 @@ export class Vehicle {
     this.input = { ...IDLE_INPUT };
   }
 
+  /** 立即停车：结算/回菜单时清零速度与角速度，避免惯性滑行 */
+  stop(): void {
+    this.clearInput();
+    this.body.velocity.setZero();
+    this.body.angularVelocity.setZero();
+  }
+
   get speed(): number {
     return Math.hypot(this.body.velocity.x, this.body.velocity.z);
   }

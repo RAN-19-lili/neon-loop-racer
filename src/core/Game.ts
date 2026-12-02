@@ -50,8 +50,8 @@ export class Game {
     this.vehicle.syncMesh(0);
     this.core.scene.add(this.vehicle.mesh);
 
-    // AI 对手车队：沿样条巡道，参与名次排序
-    this.rivals = new RivalField(this.track, this.core.scene);
+    // AI 对手车队：沿样条巡道，参与名次排序，带碰撞体防止穿模
+    this.rivals = new RivalField(this.track, this.core.scene, this.world);
 
     this.rig = new CameraRig(this.core.camera);
     this.rig.update(this.vehicle.mesh, 1, 0);
@@ -98,19 +98,24 @@ export class Game {
       }
     }
 
+    // 只有倒计时和竞速中才推进物理；结算/菜单画面冻结，车辆真正停下
+    const active = this.state === 'countdown' || this.state === 'racing';
+
     if (this.state === 'racing') {
       this.vehicle.setInput(this.readInput());
       this.raceTime += dt;
+      // AI 先推进并同步碰撞体，让本帧物理步进就能处理车车碰撞
+      this.rivals.update(dt, { progress: this.playerProgress, lane: 0 });
     }
 
-    // 顺序：施力 → 物理步进 → 同步渲染网格 → 玩法判定
-    this.vehicle.update();
-    this.world.step(1 / 60, dt, 3);
-    this.vehicle.syncMesh(dt);
+    if (active) {
+      // 顺序：AI 就位 → 施力 → 物理步进 → 同步渲染网格
+      this.vehicle.update();
+      this.world.step(1 / 60, dt, 3);
+      this.vehicle.syncMesh(dt);
+    }
 
     if (this.state === 'racing') {
-      // AI 推进：传入所有车的进度供避让判断
-      this.rivals.update(dt, { progress: this.playerProgress, lane: 0 });
       this.checkTrackBounds();
       this.checkCheckpoints();
       this.ui.updateHud({
@@ -193,7 +198,7 @@ export class Game {
 
   private finish(): void {
     this.state = 'finished';
-    this.vehicle.clearInput();
+    this.vehicle.stop();
     this.ui.showResult({
       totalTime: this.raceTime,
       bestLap: this.bestLap,

@@ -33,9 +33,10 @@ export const GAME_CONFIG = {
   // AI 对手（借鉴 LibreCorsa 的分级思路：不同 skill 对应不同速度）
   ai: {
     count: 4, // AI 对手数量
-    baseSpeed: 25, // 基准速度 m/s（玩家最高 34，保证可超越）
-    lapSpeedUp: 0.6, // 每圈提速 m/s，随圈数增加难度
-    speedJitter: 1.5, // 速度随机波动幅度 m/s
+    baseSpeed: 30, // 基准速度 m/s（玩家最高 34，逼近玩家极速让超车有挑战）
+    skillSpread: 0.1, // 等级速度差：最慢对手也有基准的 90%，避免末位太好超
+    lapSpeedUp: 0.8, // 每圈提速 m/s，随圈数增加难度
+    speedJitter: 1.2, // 速度随机波动幅度 m/s
     laneOffset: 3.2, // 相对中心线的车道偏移，避免 AI 重叠
     avoidDistance: 9, // 前车距离小于此值时尝试避让
   },
