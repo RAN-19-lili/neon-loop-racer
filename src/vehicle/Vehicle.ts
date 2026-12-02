@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { GAME_CONFIG } from '../config/game';
+import carPaintVertex from '../shaders/carPaint.vert.glsl?raw';
+import carPaintFragment from '../shaders/carPaint.frag.glsl?raw';
 
 export interface DriveInput {
   throttle: number; // 0 ~ 1
@@ -24,6 +26,8 @@ export class Vehicle {
   private input: DriveInput = { ...IDLE_INPUT };
   private readonly wheelPivots: THREE.Group[] = [];
   private readonly wheelSpinners: THREE.Group[] = [];
+  // 车漆材质的 uTime 引用，每帧更新驱动扫光动画
+  private readonly paintUniforms: THREE.IUniform[] = [];
 
   constructor(world: CANNON.World) {
     const cfg = GAME_CONFIG.vehicle;
@@ -42,27 +46,60 @@ export class Vehicle {
     this.buildMesh();
   }
 
+  /** 工厂：创建自定义车漆 ShaderMaterial，并把 uTime 引用收集起来统一更新 */
+  private createPaint(params: {
+    color: number;
+    metalness: number;
+    roughness: number;
+    envTint: number;
+    sweep: number;
+    emissive: number;
+  }): THREE.ShaderMaterial {
+    const uniforms: Record<string, THREE.IUniform> = {
+      uTime: { value: 0 },
+      uBaseColor: { value: new THREE.Color(params.color) },
+      uMetalness: { value: params.metalness },
+      uRoughness: { value: params.roughness },
+      uEnvTint: { value: new THREE.Color(params.envTint) },
+      uSweepStrength: { value: params.sweep },
+      uEmissive: { value: params.emissive },
+    };
+    this.paintUniforms.push(uniforms.uTime);
+    return new THREE.ShaderMaterial({
+      vertexShader: carPaintVertex,
+      fragmentShader: carPaintFragment,
+      uniforms,
+    });
+  }
+
   /** 用基础几何体拼低模跑车，避免外部 glb 路径与版权问题 */
   private buildMesh(): void {
-    const paint = new THREE.MeshStandardMaterial({
+    // 车漆：自定义 GLSL，金属清漆 + 环境反射 + 扫光
+    const paint = this.createPaint({
       color: 0xff2d95,
-      metalness: 0.7,
-      roughness: 0.28,
-      emissive: 0x3a0020,
-      flatShading: true,
+      metalness: 0.85,
+      roughness: 0.22,
+      envTint: 0xffffff,
+      sweep: 0.9,
+      emissive: 0.05,
     });
-    const glass = new THREE.MeshStandardMaterial({
+    // 座舱玻璃：深色低粗糙，反射更强
+    const glass = this.createPaint({
       color: 0x0d1b33,
-      metalness: 0.9,
+      metalness: 0.6,
       roughness: 0.1,
-      emissive: 0x071426,
+      envTint: 0x88bbff,
+      sweep: 0.35,
+      emissive: 0.0,
     });
-    const neon = new THREE.MeshStandardMaterial({
+    // 尾翼/车灯：自发光霓虹，车漆 shader 的 uEmissive 分支
+    const neon = this.createPaint({
       color: 0x00e5ff,
-      emissive: 0x00a8c0,
-      emissiveIntensity: 1.4,
-      metalness: 0.5,
-      roughness: 0.35,
+      metalness: 0.4,
+      roughness: 0.3,
+      envTint: 0xffffff,
+      sweep: 0.2,
+      emissive: 1.2,
     });
     const tireMat = new THREE.MeshStandardMaterial({ color: 0x11131e, roughness: 0.9 });
 
@@ -175,6 +212,9 @@ export class Vehicle {
 
   /** 物理步进后调用：把刚体姿态同步给渲染网格，并驱动车轮动画 */
   syncMesh(dt: number): void {
+    // 推进车漆 shader 时间，驱动扫过流光
+    for (const uniform of this.paintUniforms) uniform.value += dt;
+
     this.mesh.position.set(this.body.position.x, this.body.position.y, this.body.position.z);
     this.mesh.quaternion.set(
       this.body.quaternion.x,
