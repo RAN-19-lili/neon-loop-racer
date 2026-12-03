@@ -31,6 +31,7 @@ export interface ScoreSubmit {
 declare global {
   interface Window {
     __LEADERBOARD_API__?: string;
+    __LEADERBOARD_SHARECODE__?: string;
   }
 }
 
@@ -40,12 +41,23 @@ function apiBase(): string {
   return `${window.location.protocol}//${window.location.hostname}:4000`;
 }
 
+/**
+ * 拼出完整请求 URL。线上公网后端走 WorkBuddy 发布网关，
+ * 网关要求每个请求附带 sharecode 鉴权；本地后端不需要该参数。
+ */
+function apiUrl(path: string): string {
+  const url = new URL(path, apiBase());
+  const shareCode = window.__LEADERBOARD_SHARECODE__;
+  if (shareCode) url.searchParams.set('sharecode', shareCode);
+  return url.toString();
+}
+
 /** 带超时的 fetch，避免后端未启动时长时间挂起 */
 async function request<T>(path: string, init?: RequestInit, timeoutMs = 2500): Promise<T | null> {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(apiBase() + path, {
+    const res = await fetch(apiUrl(path), {
       ...init,
       signal: controller.signal,
       headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
