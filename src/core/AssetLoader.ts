@@ -97,7 +97,9 @@ export class AssetLoader {
         (name) =>
           new Promise<void>((resolve, reject) => {
             loader.load(
-              `/models/${name}.glb`,
+              // 相对 BASE_URL（vite base='./'）：本地根路径与线上子路径部署都能正确解析，
+              // 避免硬编码 '/models/' 在静态托管子目录下被解析到域名根导致 404。
+              `${import.meta.env.BASE_URL}models/${name}.glb`,
               (gltf) => {
                 const scene = gltf.scene;
                 scene.traverse((obj) => {
