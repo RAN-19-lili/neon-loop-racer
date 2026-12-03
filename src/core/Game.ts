@@ -100,7 +100,12 @@ export class Game {
     };
     this.multiplayer.onPeersChanged = () => {
       if (this.multiplayer.connected && this.multiplayer.room) {
-        this.ui.showRoom(this.multiplayer.room, this.multiplayer.peers.size);
+        // 名单顺序稳定：自己排首位并标注（你），其余为队友
+        const names = [
+          this.ui.getPlayerName(),
+          ...[...this.multiplayer.peers.values()].map((p) => p.name),
+        ];
+        this.ui.showRoom(this.multiplayer.room, this.multiplayer.peers.size, names);
       }
     };
     this.ui.onCreateRoom = () => this.createRoom();
