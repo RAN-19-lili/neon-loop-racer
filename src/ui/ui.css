@@ -543,3 +543,73 @@ button.secondary:hover {
   color: #7f9bb5;
   text-align: center;
 }
+
+/* ===== 联机对战面板 ===== */
+.multiplayer {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border: 1px solid rgba(108, 220, 255, 0.25);
+  border-radius: 8px;
+  background: rgba(12, 24, 40, 0.55);
+}
+.mp-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #cfe8ff;
+  margin-bottom: 10px;
+  letter-spacing: 0.4px;
+}
+.mp-status {
+  font-weight: 500;
+  font-size: 11px;
+  margin-left: 6px;
+}
+.mp-status.offline { color: #7f9bb5; }
+.mp-status.connecting { color: #ffd166; }
+.mp-status.connected { color: #06d6a0; }
+.mp-status.error { color: #ff6b6b; }
+.mp-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.mp-row input {
+  flex: 1;
+  min-width: 80px;
+  padding: 8px 10px;
+  border: 1px solid rgba(108, 220, 255, 0.35);
+  border-radius: 6px;
+  background: rgba(6, 14, 26, 0.8);
+  color: #eaf6ff;
+  font-size: 14px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  font-family: inherit;
+}
+.mp-row input:focus {
+  outline: none;
+  border-color: #6cdcff;
+  box-shadow: 0 0 8px rgba(108, 220, 255, 0.3);
+}
+.mp-btn {
+  padding: 8px 10px;
+  border: 1px solid #6cdcff;
+  border-radius: 6px;
+  background: rgba(108, 220, 255, 0.14);
+  color: #cfe8ff;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  font-family: inherit;
+  transition: background 0.15s, transform 0.1s;
+}
+.mp-btn:hover { background: rgba(108, 220, 255, 0.28); }
+.mp-btn:active { transform: translateY(1px); }
+.mp-btn.secondary { border-color: #ff6b6b; background: rgba(255, 107, 107, 0.12); color: #ffb3b3; }
+.mp-btn.secondary:hover { background: rgba(255, 107, 107, 0.24); }
+.mp-hint {
+  margin: 8px 0 0;
+  font-size: 11px;
+  color: #7f9bb5;
+  line-height: 1.4;
+}

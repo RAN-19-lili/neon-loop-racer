@@ -46,6 +46,9 @@ export class UI {
   onQuit?: () => void;
   onDifficultyChange?: (difficulty: AiDifficulty) => void;
   onQualityChange?: (high: boolean) => void;
+  onCreateRoom?: () => void;
+  onJoinRoom?: (code: string) => void;
+  onLeaveRoom?: () => void;
 
   private readonly menu: HTMLElement;
   private readonly countdown: HTMLElement;
@@ -72,6 +75,11 @@ export class UI {
   private readonly playerName: HTMLInputElement;
   private readonly lbList: HTMLElement;
   private readonly lbStatus: HTMLElement;
+  private readonly roomCode: HTMLInputElement;
+  private readonly roomStatus: HTMLElement;
+  private readonly createRoomBtn: HTMLButtonElement;
+  private readonly joinRoomBtn: HTMLButtonElement;
+  private readonly leaveRoomBtn: HTMLButtonElement;
   private readonly difficultyButtons: HTMLElement[] = [];
   private toastTimer = 0;
   private lapFlashTimer = 0;
@@ -94,6 +102,16 @@ export class UI {
           <input id="playerName" maxlength="12" placeholder="输入昵称（用于排行榜）" />
         </div>
         <button id="startBtn">开始比赛</button>
+        <div class="multiplayer" id="multiplayer">
+          <div class="mp-title">🌐 联机对战 <span id="mpStatus"></span></div>
+          <div class="mp-row" id="mpRow">
+            <input id="roomCode" maxlength="4" placeholder="4位房间码" autocomplete="off" />
+            <button class="mp-btn" id="createRoomBtn">创建房间</button>
+            <button class="mp-btn" id="joinRoomBtn">加入</button>
+            <button class="mp-btn secondary hidden" id="leaveRoomBtn">退出房间</button>
+          </div>
+          <p class="mp-hint">创建房间后把房间码发给同学，加入同一房间即可同场竞速</p>
+        </div>
         <div class="leaderboard" id="leaderboard">
           <div class="lb-title">🏆 全球排行榜 <span id="lbStatus"></span></div>
           <div class="lb-head"><span>名次</span><span>车手</span><span>总用时</span><span>最快圈</span></div>
@@ -184,12 +202,20 @@ export class UI {
     this.playerName = this.el('playerName') as HTMLInputElement;
     this.lbList = this.el('lbList');
     this.lbStatus = this.el('lbStatus');
+    this.roomCode = this.el('roomCode') as HTMLInputElement;
+    this.roomStatus = this.el('mpStatus');
+    this.createRoomBtn = this.el('createRoomBtn') as HTMLButtonElement;
+    this.joinRoomBtn = this.el('joinRoomBtn') as HTMLButtonElement;
+    this.leaveRoomBtn = this.el('leaveRoomBtn') as HTMLButtonElement;
 
     // 难度按钮：主菜单 + 设置面板各一组，共享状态
     this.buildDifficultyButtons('difficultyRow');
     this.buildDifficultyButtons('settingsDifficultyRow');
 
     this.el('startBtn').addEventListener('click', () => this.onStart?.());
+    this.createRoomBtn.addEventListener('click', () => this.onCreateRoom?.());
+    this.joinRoomBtn.addEventListener('click', () => this.onJoinRoom?.(this.roomCode.value));
+    this.leaveRoomBtn.addEventListener('click', () => this.onLeaveRoom?.());
     this.el('restartBtn').addEventListener('click', () => this.onRestart?.());
     this.el('menuBtn').addEventListener('click', () => this.onMenu?.());
     this.el('resumeBtn').addEventListener('click', () => this.onResume?.());
@@ -265,6 +291,36 @@ export class UI {
   /** 当前输入的车手昵称（空则用默认值） */
   getPlayerName(): string {
     return this.playerName.value.trim() || '无名车手';
+  }
+
+  /** 联机状态文本：offline/connecting/connected/error */
+  setMultiplayerStatus(text: string, kind: 'offline' | 'connecting' | 'connected' | 'error'): void {
+    this.roomStatus.textContent = text;
+    this.roomStatus.className = `mp-status ${kind}`;
+  }
+
+  /** 显示当前房间码并切换到"已加入"态 */
+  showRoom(code: string, peers: number): void {
+    this.roomCode.value = code;
+    this.roomCode.disabled = true;
+    this.createRoomBtn.classList.add('hidden');
+    this.joinRoomBtn.classList.add('hidden');
+    this.leaveRoomBtn.classList.remove('hidden');
+    this.setMultiplayerStatus(`房间 ${code} · ${peers + 1} 人`, 'connected');
+  }
+
+  /** 退出房间，恢复输入态 */
+  hideRoom(message = ''): void {
+    this.roomCode.disabled = false;
+    this.createRoomBtn.classList.remove('hidden');
+    this.joinRoomBtn.classList.remove('hidden');
+    this.leaveRoomBtn.classList.add('hidden');
+    if (message) this.setMultiplayerStatus(message, 'offline');
+  }
+
+  /** 设置房间码输入框的值（创建房间后回填） */
+  setRoomCode(code: string): void {
+    this.roomCode.value = code;
   }
 
   /** 渲染排行榜；entries 为空表示后端不可用 */
