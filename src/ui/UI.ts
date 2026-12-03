@@ -110,7 +110,8 @@ export class UI {
             <button class="mp-btn" id="joinRoomBtn">加入</button>
             <button class="mp-btn secondary hidden" id="leaveRoomBtn">退出房间</button>
           </div>
-          <p class="mp-hint">创建房间后把房间码发给同学，加入同一房间即可同场竞速</p>
+          <div class="mp-players hidden" id="mpPlayers"></div>
+          <p class="mp-hint" id="mpHint">创建房间后把房间码发给同学，加入同一房间即可同场竞速（输完房间码按回车也可加入）</p>
         </div>
         <div class="leaderboard" id="leaderboard">
           <div class="lb-title">🏆 全球排行榜 <span id="lbStatus"></span></div>
@@ -215,6 +216,10 @@ export class UI {
     this.el('startBtn').addEventListener('click', () => this.onStart?.());
     this.createRoomBtn.addEventListener('click', () => this.onCreateRoom?.());
     this.joinRoomBtn.addEventListener('click', () => this.onJoinRoom?.(this.roomCode.value));
+    // 回车键加入：输完房间码直接按 Enter，避免"点了没反应"的误判
+    this.roomCode.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); this.onJoinRoom?.(this.roomCode.value); }
+    });
     this.leaveRoomBtn.addEventListener('click', () => this.onLeaveRoom?.());
     this.el('restartBtn').addEventListener('click', () => this.onRestart?.());
     this.el('menuBtn').addEventListener('click', () => this.onMenu?.());
@@ -299,14 +304,28 @@ export class UI {
     this.roomStatus.className = `mp-status ${kind}`;
   }
 
-  /** 显示当前房间码并切换到"已加入"态 */
-  showRoom(code: string, peers: number): void {
+  /** 显示当前房间码并切换到"已加入"态；names 含自己，便于确认队友是否真的进来了 */
+  showRoom(code: string, peers: number, names: string[] = []): void {
     this.roomCode.value = code;
     this.roomCode.disabled = true;
     this.createRoomBtn.classList.add('hidden');
     this.joinRoomBtn.classList.add('hidden');
     this.leaveRoomBtn.classList.remove('hidden');
     this.setMultiplayerStatus(`房间 ${code} · ${peers + 1} 人`, 'connected');
+    this.renderRoomPlayers(names, peers === 0);
+  }
+
+  /** 渲染房间成员名单：进入后一眼看到自己与队友 */
+  renderRoomPlayers(names: string[], waiting = false): void {
+    const box = this.el('mpPlayers');
+    box.classList.remove('hidden');
+    if (!names.length) {
+      box.innerHTML = `<div class="mp-player waiting">${waiting ? '等待队友加入…（把房间码发给同学）' : '房间内暂无其他车手'}</div>`;
+      return;
+    }
+    box.innerHTML = names.map((n, i) =>
+      `<div class="mp-player"><span class="mp-dot"></span>${this.escapeHtml(n)}${i === 0 ? ' <span class="mp-me">（你）</span>' : ''}</div>`
+    ).join('');
   }
 
   /** 退出房间，恢复输入态 */
@@ -315,6 +334,7 @@ export class UI {
     this.createRoomBtn.classList.remove('hidden');
     this.joinRoomBtn.classList.remove('hidden');
     this.leaveRoomBtn.classList.add('hidden');
+    this.el('mpPlayers').classList.add('hidden');
     if (message) this.setMultiplayerStatus(message, 'offline');
   }
 
