@@ -77,6 +77,8 @@ export class Multiplayer {
   private readonly targets = new Map<number, { x: number; z: number; yaw: number }>();
   private myId = 0;
   private myRoom = '';
+  private myName = '';
+  private myColor = 0x4cc9f0;
   private lastStateSent = 0;
   private readonly sendInterval = 1 / 20; // 20Hz 上报
 
@@ -100,7 +102,11 @@ export class Multiplayer {
     try {
       const ws = new WebSocket(wsUrl());
       this.ws = ws;
-      ws.onopen = () => this.setState('connected');
+      ws.onopen = () => {
+        this.setState('connected');
+        // 服务端重启/网络闪断后自动重新加入原房间（房间与名单已在服务端持久化）
+        if (this.myRoom) this.sendJoin(this.myRoom, this.myName, this.myColor);
+      };
       ws.onmessage = (e) => this.handleMessage(e.data);
       ws.onerror = () => { /* close 事件里统一处理 */ };
       ws.onclose = () => {
@@ -184,6 +190,8 @@ export class Multiplayer {
   }
 
   private sendJoin(room: string, name: string, color: number): void {
+    this.myName = name;
+    this.myColor = color;
     this.ws?.send(JSON.stringify({ type: 'join', room, name, color }));
   }
 
