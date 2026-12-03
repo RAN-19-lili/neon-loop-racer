@@ -46,6 +46,16 @@ export class Vehicle {
   boostTime = 0; // >0 表示加速带生效中
   private nitroLatch = false; // 空格按住只触发一次，避免瞬间耗光存量
 
+  // 氮气尾部火焰：两团锥形焰，氮气激活时显现并随机跳动
+  private readonly flames: THREE.Mesh[] = [];
+  private flameTime = 0;
+
+  // 胎痕：漂移/急转时后轮在地面留下深色痕迹，环形缓冲复用最多 240 段
+  private readonly skidMarks: THREE.Mesh[] = [];
+  private skidIndex = 0;
+  private readonly skidGeometry = new THREE.PlaneGeometry(0.24, 0.9);
+  private skidAccum = 0; // 距离节流：每隔一段距离落一个胎痕
+
   constructor(world: CANNON.World) {
     const cfg = GAME_CONFIG.vehicle;
 
@@ -148,6 +158,46 @@ export class Vehicle {
       this.wheelPivots.push(pivot);
       this.wheelSpinners.push(spinner);
     }
+
+    // 氮气尾焰：车尾 +Z 方向两团锥体，尖端朝后，默认隐藏
+    const flameMat = new THREE.MeshBasicMaterial({
+      color: 0x00e5ff, transparent: true, opacity: 0.9,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    });
+    const coreMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff, transparent: true, opacity: 0.95,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    });
+    for (const x of [-0.42, 0.42]) {
+      const outer = new THREE.Mesh(new THREE.ConeGeometry(0.22, 1.5, 8), flameMat);
+      outer.rotation.x = -Math.PI / 2; // 锥尖朝 +Z（车尾方向）
+      outer.position.set(x, 0.16, 2.35);
+      outer.visible = false;
+      const core = new THREE.Mesh(new THREE.ConeGeometry(0.1, 1.0, 8), coreMat);
+      core.rotation.x = -Math.PI / 2;
+      core.position.set(x, 0.16, 2.1);
+      core.visible = false;
+      this.mesh.add(outer, core);
+      this.flames.push(outer, core);
+    }
+  }
+
+  /**
+   * 胎痕对象池由外部场景注入（Game 持有 scene 引用）。
+   * 用暗色半透明平面贴在 y≈0.03，环形复用避免每帧新建几何体。
+   */
+  attachSkidMarks(scene: THREE.Scene): void {
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0x121417, transparent: true, opacity: 0.55, depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    for (let i = 0; i < 240; i++) {
+      const mark = new THREE.Mesh(this.skidGeometry, mat);
+      mark.rotation.x = -Math.PI / 2;
+      mark.visible = false;
+      scene.add(mark);
+      this.skidMarks.push(mark);
+    }
   }
 
   setInput(input: DriveInput): void {
@@ -188,13 +238,16 @@ export class Vehicle {
     const forward = this.body.quaternion.vmult(new CANNON.Vec3(0, 0, -1));
     const right = this.body.quaternion.vmult(new CANNON.Vec3(1, 0, 0));
 
-    if (throttle > 0) this.body.applyForce(forward.scale(throttle * cfg.engineForce));
+    const speed = this.speed;
+    // 真实加速曲线：油门推力随速度线性衰减，越接近极速越"乏力"，
+    // 0→100km/h 约 4~5 秒，避免恒定大推力把车瞬间弹到限速。
+    const speedRatio = Math.min(1, speed / cfg.maxSpeed);
+    const engine = cfg.engineForce * (1 - cfg.accelDrag * speedRatio);
+    if (throttle > 0) this.body.applyForce(forward.scale(throttle * engine));
     if (brake > 0) this.body.applyForce(forward.scale(-brake * cfg.brakeForce));
     // 氮气/加速带：叠加额外推力，即使松开油门也有推背感
     if (boosting) this.body.applyForce(forward.scale(cfg.nitroForce));
     if (this.boostTime > 0) this.body.applyForce(forward.scale(cfg.nitroForce * 0.7));
-
-    const speed = this.speed;
     // ---- 转向平滑：不再每帧硬写角速度（硬写与物理求解器打架是抖动主因），
     //      改为对目标角速度做指数逼近，并随速度收敛转向幅度 ----
     const speedFactor = Math.min(1, speed / 9);
@@ -210,11 +263,16 @@ export class Vehicle {
     const grip = handbrake ? cfg.driftGripScale : 1;
     this.body.applyForce(right.scale(-lateralSpeed * cfg.gripForce * grip));
 
-    // 限速：氮气/加速带期间上限提高，修复旧的 34m/s（122km/h）卡速
+    // 限速：氮气/加速带期间上限提高。
+    // 关键修复：不再每帧硬截断（会让速度在上限附近反复跳、HUD 数字闪烁），
+    // 而是超过上限后按阻尼平滑收敛，超过越多衰减越快，读数稳定贴着上限。
     const speedLimit = cfg.maxSpeed + (boosting ? cfg.nitroSpeedBonus : 0)
       + (this.boostTime > 0 ? cfg.boostPadSpeed : 0);
     if (speed > speedLimit) {
-      const ratio = speedLimit / speed;
+      const over = speed - speedLimit;
+      // 一帧内最多削减超出量的 40%，数值平滑无跳变
+      const target = speedLimit + over * Math.max(0, 1 - dt * 8);
+      const ratio = target / speed;
       this.body.velocity.x *= ratio;
       this.body.velocity.z *= ratio;
     }
@@ -235,12 +293,15 @@ export class Vehicle {
     this.body.velocity.z += forward.z * GAME_CONFIG.vehicle.boostPadSpeed;
   }
 
-  /** 撞上路障：沿撞击法线反弹并损失部分速度 */
-  bounceOff(normalX: number, normalZ: number): void {
-    const strength = GAME_CONFIG.vehicle.barrierBounce;
-    const len = Math.hypot(normalX, normalZ) || 1;
-    this.body.velocity.x = (this.body.velocity.x * 0.35) + (normalX / len) * strength;
-    this.body.velocity.z = (this.body.velocity.z * 0.35) + (normalZ / len) * strength;
+  /**
+   * 撞上路障：骤降车速、不反弹也不回正。车停在障碍旁，
+   * 玩家需自己倒车或转向绕开（符合真实驾驶的碰撞惩罚）。
+   */
+  slowDownAtBarrier(): void {
+    const keep = GAME_CONFIG.vehicle.barrierSlow;
+    this.body.velocity.x *= keep;
+    this.body.velocity.z *= keep;
+    this.body.angularVelocity.y *= keep;
   }
 
   /** 物理步进后调用：把刚体姿态平滑同步给渲染网格，并驱动车轮动画 */
@@ -273,6 +334,53 @@ export class Vehicle {
     const steerAngle = this.lastSteer * 0.38;
     this.wheelPivots[0].rotation.y = steerAngle;
     this.wheelPivots[1].rotation.y = steerAngle;
+
+    this.updateFlames(dt);
+    this.updateSkidMarks(dt, steerAngle);
+  }
+
+  /** 氮气尾焰：氮气/加速带激活时显现，锥体长度随时间和速度抖动 */
+  private updateFlames(dt: number): void {
+    this.flameTime += dt;
+    const active = this.nitroTime > 0 || this.boostTime > 0;
+    for (let i = 0; i < this.flames.length; i++) {
+      const flame = this.flames[i];
+      flame.visible = active;
+      if (!active) continue;
+      const flicker = 0.75 + Math.random() * 0.5;
+      const stretch = flicker * (1 + this.speed * 0.012);
+      flame.scale.set(1, stretch, 1); // 锥体沿本地 Y 轴为长度，旋转后对应车尾方向
+      const mat = flame.material as THREE.MeshBasicMaterial;
+      mat.opacity = 0.7 + Math.random() * 0.3;
+    }
+  }
+
+  /** 胎痕：手刹漂移或高速急转时，按行进距离在后轮位置留下深色痕迹 */
+  private updateSkidMarks(dt: number, steerAngle: number): void {
+    if (this.skidMarks.length === 0) return;
+    const hardTurn = Math.abs(steerAngle) > 0.16;
+    const drifting = this.input.handbrake;
+    const fastEnough = this.speed > 8;
+    if (!fastEnough || (!drifting && !hardTurn)) return;
+
+    this.skidAccum += this.speed * dt;
+    if (this.skidAccum < 0.7) return; // 每 0.7m 落一个，避免过密
+    this.skidAccum = 0;
+
+    // 后轮本地坐标（车尾 +Z，左右 ±1.02），转到世界空间贴地
+    const yaw = this.mesh.rotation.y;
+    for (const localX of [-1.02, 1.02]) {
+      const lx = localX;
+      const lz = 1.18;
+      const wx = this.mesh.position.x + Math.cos(yaw) * lx + Math.sin(yaw) * lz;
+      const wz = this.mesh.position.z - Math.sin(yaw) * lx + Math.cos(yaw) * lz;
+      const mark = this.skidMarks[this.skidIndex % this.skidMarks.length];
+      this.skidIndex++;
+      mark.position.set(wx, 0.04, wz);
+      // 先绕 X 躺平到地面，再绕世界 Y 轴对齐车头朝向（YXZ 顺序）
+      mark.quaternion.setFromEuler(new THREE.Euler(-Math.PI / 2, yaw, 0, 'YXZ'));
+      mark.visible = true;
+    }
   }
 
   /** 回到指定起跑点 */

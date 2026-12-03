@@ -1,4 +1,5 @@
 import * as CANNON from 'cannon-es';
+import * as THREE from 'three';
 import { GAME_CONFIG, runtimeConfig, type AiDifficulty } from '../config/game';
 import { CameraRig } from './CameraRig';
 import { SceneCore } from './Scene';
@@ -37,8 +38,18 @@ export class Game {
   private lap = 1;
   /** 玩家上一帧的赛道进度（0~1），用于过起跑线判定 */
   private lastProgress = 0;
-  /** 本圈是否已走过半程（防止在起点附近来回刷圈） */
-  private halfLapReached = false;
+  /**
+   * 本圈累积的正向行进弧长比例（可为负）。用 wrapDelta 累加每帧进度增量：
+   * 往回跑会扣减，只有真正累计跑满一圈才可能计圈，彻底杜绝"起点来回蹭刷圈"。
+   */
+  private lapDistance = 0;
+  /** 把进度差环绕到 [-0.5, 0.5]，避免 0.99→0.01 被当成 -0.98 */
+  private wrapDelta(d: number): number {
+    let x = d;
+    while (x > 0.5) x -= 1;
+    while (x < -0.5) x += 1;
+    return x;
+  }
   private bestLap: number | null;
   private readonly keys = new Set<string>();
 
@@ -62,6 +73,7 @@ export class Game {
     this.vehicle.reset(start.position, start.yaw);
     this.vehicle.syncMesh(0);
     this.core.scene.add(this.vehicle.mesh);
+    this.vehicle.attachSkidMarks(this.core.scene);
 
     this.rivals = new RivalField(this.track, this.core.scene, this.world);
 
@@ -141,7 +153,7 @@ export class Game {
         this.lapStartTime = 0;
         this.lap = 1;
         this.lastProgress = this.track.getProgress(this.vehicle.mesh.position);
-        this.halfLapReached = false;
+        this.lapDistance = 0;
         this.ui.showLapFlash(1);
         // 第一圈掉落一个氮气道具
         this.trackItems.spawnPickupForLap(1);
@@ -239,16 +251,20 @@ export class Game {
   }
 
   /**
-   * 圈数判定：基于赛道进度过零（跨过起跑线），不再依赖顺序检查点。
-   * 解决"被套圈/回正跳过检查点后无法进下一圈"的问题。
-   * 判定条件：本圈曾走过半程 + 进度从 >0.8 跨到 <0.2（正向过线）。
+   * 圈数判定：累积"正向行进弧长"+ 正向跨线双条件。
+   * 每帧把进度增量 wrap 到 [-0.5,0.5] 后累加到 lapDistance：
+   *   - 往回跑：增量为负，lapDistance 扣减，不会刷圈；
+   *   - 只有 lapDistance 累计接近一整圈（>0.85）且正向跨过起跑线时才计圈。
+   * 同时解决"被套圈漏检查点"与"起点来回蹭刷圈"两类问题。
    */
   private checkLapByProgress(): void {
     const progress = this.track.getProgress(this.vehicle.mesh.position);
-    if (progress > 0.45) this.halfLapReached = true;
+    const delta = this.wrapDelta(progress - this.lastProgress);
+    this.lapDistance += delta;
 
-    const crossedLine = this.lastProgress > 0.8 && progress < 0.2;
-    if (crossedLine && this.halfLapReached) {
+    // 正向跨线：进度从 0.8+ 跳到 0.2-，且 wrap 增量为正（0.99→0.01 实际 +0.02）
+    const crossedForward = this.lastProgress > 0.8 && progress < 0.2 && delta > 0;
+    if (crossedForward && this.lapDistance > 0.85) {
       const lapTime = this.raceTime - this.lapStartTime;
       this.lapStartTime = this.raceTime;
       if (this.bestLap === null || lapTime < this.bestLap) {
@@ -256,7 +272,7 @@ export class Game {
         this.saveBest();
       }
       this.lap += 1;
-      this.halfLapReached = false;
+      this.lapDistance = 0; // 新的一圈重新累计
 
       if (this.lap > GAME_CONFIG.totalLaps) {
         this.finish();
@@ -273,14 +289,16 @@ export class Game {
   /** 处理加速带 / 路障 / 氮气道具交互 */
   private handleTrackItems(dt: number): void {
     const playerT = this.track.getProgress(this.vehicle.mesh.position);
-    const events: TrackItemEvent[] = this.trackItems.update(dt, this.vehicle.mesh.position, playerT);
+    const vel = this.vehicle.body.velocity;
+    const playerVel = new THREE.Vector3(vel.x, 0, vel.z);
+    const events: TrackItemEvent[] = this.trackItems.update(dt, this.vehicle.mesh.position, playerT, playerVel);
     for (const event of events) {
       if (event.type === 'boost') {
         this.vehicle.triggerBoostPad();
         this.ui.showToast('加速带！速度提升');
       } else if (event.type === 'barrier') {
-        this.vehicle.bounceOff(event.nx, event.nz);
-        this.vehicle.syncMesh(0);
+        // 撞路障：只骤降车速、不弹开不回正，玩家自行倒车/转向脱困
+        this.vehicle.slowDownAtBarrier();
       } else if (event.type === 'pickup') {
         if (this.vehicle.addNitro()) {
           this.ui.showToast('拾取氮气！按空格释放');
@@ -362,8 +380,8 @@ export class Game {
     this.raceTime = 0;
     this.lapStartTime = 0;
     this.lap = 1;
-    this.lastProgress = 0;
-    this.halfLapReached = false;
+    this.lastProgress = this.track.getProgress(this.vehicle.mesh.position);
+    this.lapDistance = 0;
     this.lastCountdownShown = Number.NaN;
     this.rivals.reset();
     this.trackItems.reset();
@@ -426,8 +444,9 @@ export class Game {
       if (key === 'r' && this.state === 'racing') {
         this.track.resetBodyToTrack(this.vehicle.body);
         this.vehicle.syncMesh(0);
-        // 回正后重新同步进度，避免误判过线
+        // 回正后重新同步进度，避免位置跳变被误判为跨线/计圈
         this.lastProgress = this.track.getProgress(this.vehicle.mesh.position);
+        this.lapDistance = 0;
         this.ui.showToast('已回到赛道');
       }
     });

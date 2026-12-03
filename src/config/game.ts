@@ -13,6 +13,7 @@ export interface DifficultyPreset {
   baseSpeed: number; // 直道基准速度 m/s
   skillSpread: number; // 四辆车之间的水平差距（越大差距越明显）
   cornerSkill: number; // 弯道预判能力 0~1：越高越会提前减速、走内线
+  cornerPenalty: number; // 弯道减速占基准速度的比例：难度越低减速越多
   lapSpeedUp: number; // 每圈提速 m/s
   reaction: number; // 跟车/超车反应速度倍率
 }
@@ -20,29 +21,32 @@ export interface DifficultyPreset {
 export const DIFFICULTIES: Record<AiDifficulty, DifficultyPreset> = {
   rookie: {
     label: '新手',
-    desc: 'AI 速度较慢、入弯保守，适合熟悉赛道',
-    baseSpeed: 21,
-    skillSpread: 0.26,
+    desc: 'AI 均速约 65km/h，入弯保守，适合熟悉赛道',
+    baseSpeed: 18,
+    skillSpread: 0.22,
     cornerSkill: 0.45,
-    lapSpeedUp: 0.3,
+    cornerPenalty: 0.22, // 弯道减速占基准速度比例（越大越慢）
+    lapSpeedUp: 0.25,
     reaction: 0.8,
   },
   normal: {
     label: '入门',
-    desc: 'AI 速度适中、会正常减速过弯',
-    baseSpeed: 27,
-    skillSpread: 0.20,
+    desc: 'AI 均速约 92km/h，正常减速过弯，势均力敌',
+    baseSpeed: 25.5,
+    skillSpread: 0.16,
     cornerSkill: 0.72,
-    lapSpeedUp: 0.6,
+    cornerPenalty: 0.14,
+    lapSpeedUp: 0.45,
     reaction: 1,
   },
   pro: {
     label: '职业',
-    desc: 'AI 高速攻弯、主动封线超车，挑战极限',
+    desc: 'AI 均速约 118km/h，高速攻弯、主动封线，挑战极限',
     baseSpeed: 33,
-    skillSpread: 0.14,
+    skillSpread: 0.10,
     cornerSkill: 0.95,
-    lapSpeedUp: 0.9,
+    cornerPenalty: 0.09,
+    lapSpeedUp: 0.7,
     reaction: 1.35,
   },
 };
@@ -55,24 +59,27 @@ export const GAME_CONFIG = {
   // 车辆物理（cannon-es 简化刚体模型）
   vehicle: {
     mass: 150,
-    engineForce: 3400, // 油门推力（N），提高以突破旧 122km/h 的无力感
-    brakeForce: 2600, // 刹车/倒车推力（N）
-    maxSpeed: 52, // 最高速 m/s（≈187 km/h），用户反馈 122 卡住是被旧限速锁死
+    // 真实赛车式缓慢提速：0→100km/h 约 4~5 秒，接近极速时加速明显变缓。
+    // 推力 = engineForce × (1 - accelDrag × speed/maxSpeed)，线性衰减、高速仍有约四成推力维持极速。
+    engineForce: 1450, // 低速最大推力（N），a≈9.7m/s²，克制不暴躁
+    brakeForce: 3200, // 刹车/倒车推力（N）
+    maxSpeed: 42, // 最高速 m/s（≈151 km/h），硬上限，杜绝 187 数字满屏闪烁
+    accelDrag: 0.6, // 高速推力衰减比例：极速时保留 40% 推力与风阻平衡
     steerRate: 2.1, // 转向角速度系数
     gripForce: 1500, // 侧向抓地力：越大越不飘，同时抑制车身高频抖动
     driftGripScale: 0.18, // 手刹时抓地力比例
     rideHeight: 0.6, // 车身重心离地高度
     wheelRadius: 0.38,
-    // 氮气：拾取道具后按空格释放，短时提升推力与限速
-    nitroForce: 2800, // 额外推力（N）
-    nitroSpeedBonus: 16, // 额外限速（m/s）
-    nitroDuration: 2.2, // 单次持续秒数
+    // 氮气：拾取道具后按空格释放，短时突破极速并给明显推背感
+    nitroForce: 4200, // 额外推力（N），明显强于普通油门
+    nitroSpeedBonus: 18, // 额外限速（m/s），氮气时极速≈216km/h
+    nitroDuration: 2.6, // 单次持续秒数
     nitroChargesMax: 3, // 最多囤积次数
     // 加速带：经过瞬间给予的提速（m/s）与推力持续时间
-    boostPadSpeed: 12,
-    boostPadDuration: 1.8,
-    // 路障碰撞：撞上后反弹的横向/纵向冲量（m/s）
-    barrierBounce: 9,
+    boostPadSpeed: 10,
+    boostPadDuration: 1.6,
+    // 路障碰撞：撞上后不再弹开/回正，只把车速压到很低，需自行倒车或转向脱困
+    barrierSlow: 0.18, // 碰撞后车速保留比例（0.18 = 骤降到 18%）
   },
 
   // 赛道设定（真实赛道轮廓：OKAYAMA CIRCUIT，周长约 2400m）

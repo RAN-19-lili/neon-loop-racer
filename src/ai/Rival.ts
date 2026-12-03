@@ -119,12 +119,14 @@ export class Rival {
     const p = this.preset;
     // 难度基准 × 该车档次（skillSpread 决定四车间差距）
     const base = p.baseSpeed * (1 - p.skillSpread + s.skill * p.skillSpread);
-    const lapUp = this.lap * p.lapSpeedUp;
+    const lapUp = Math.max(0, this.lap) * p.lapSpeedUp;
     const curve = this.curvatureAt(this.t);
-    // 会攻弯的车（cornerSkill 高）减速少但精准；保守车减速多
-    const brake = (0.10 + s.brake) * (1.3 - p.cornerSkill * 0.55) * curve.amount * base;
+    // 弯道减速由难度的 cornerPenalty 主导（低难度减得多），性格只做微调。
+    // 这样三档难度的实际均速才与标称值一致，不会出现"职业档也慢吞吞"。
+    const brake = (p.cornerPenalty + s.brake * 0.08) * curve.amount * base;
     const jitter = Math.sin(this.phase) * s.wave * (1 - s.skill * 0.35);
-    return Math.max(8, base + lapUp + jitter - brake);
+    // 直道 floor：保证难度标称速度能真正跑出来
+    return Math.max(p.baseSpeed * 0.5, base + lapUp + jitter - brake);
   }
 
   /** 每辆车不同的走线：偏好车道 + 巡游 + 弯道内外切（会攻弯的车切得更准） */
@@ -208,7 +210,7 @@ export class Rival {
     const p = this.preset;
     this.phase += dt * s.pace;
 
-    const myProgress = this.lap + this.t;
+    const myProgress = this.progress;
     const ahead = rivalsProgress
       .map((other) => ({ ...other, gap: (other.progress - myProgress) * this.track.length }))
       .filter((other) => other.gap > 1 && other.gap < GAME_CONFIG.ai.avoidDistance);
@@ -258,9 +260,15 @@ export class Rival {
     this.body.aabbNeedsUpdate = true;
   }
 
-  /** 全局进度 = 圈数 + 当前圈弧长（起跑未过线时为负） */
+  /**
+   * 全局进度：与玩家保持同一基准 —— (已完成圈数) + 当前圈弧长。
+   * 玩家起跑 progress=0（lap=1,t=0），AI 起跑在起跑线后 progress<0（lap=0,t<0），
+   * 首次过线 lap=1,t≈0 → progress≈0，与玩家对齐。
+   * 旧写法 `lap + t` 会在 AI 首次过线时跳到 ≈1，凭空多算一圈，导致名次错乱。
+   */
   get progress(): number {
-    return this.lap + this.t;
+    if (this.lap === 0) return this.t; // 尚未过线：负值
+    return (this.lap - 1) + this.t;
   }
 }
 

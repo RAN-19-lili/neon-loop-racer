@@ -77,32 +77,32 @@ export class TrackItems {
     }
   }
 
-  /** 路障：在若干弯道外侧摆红白障碍块（视觉用自发光红白条） */
+  /** 路障：用玩家提供的 barrierWall_NW.png 贴图，摆在弯道外侧 */
   private buildBarriers(): void {
     const positions = [0.18, 0.33, 0.47, 0.61, 0.76, 0.90];
-    for (const t of positions) {
+    const texture = new THREE.TextureLoader().load('/models/barrierWall_NW.png');
+    texture.colorSpace = THREE.SRGBColorSpace;
+    const barrierMat = new THREE.MeshStandardMaterial({
+      map: texture, transparent: true, alphaTest: 0.35,
+      side: THREE.DoubleSide, roughness: 0.75, metalness: 0.05,
+    });
+    for (let i = 0; i < positions.length; i++) {
+      const t = positions[i];
       const { point, tangent } = this.track.getPointAt(t);
       const side = new THREE.Vector3().crossVectors(tangent, UP).normalize();
       // 交替左右，避免全挤在一侧
-      const lane = (positions.indexOf(t) % 2 === 0 ? 1 : -1) * (GAME_CONFIG.track.width / 2 - 0.9);
+      const lane = (i % 2 === 0 ? 1 : -1) * (GAME_CONFIG.track.width / 2 - 0.9);
       const pos = point.clone().addScaledVector(side, lane);
-      pos.y = 0.45;
+      pos.y = 0.6;
+      // 图片是等距斜向路障条：用竖直平面贴图，正对赛道来车方向
+      const panel = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.4), barrierMat);
+      panel.rotation.y = Math.atan2(-tangent.x, -tangent.z) + Math.PI / 2;
+      panel.castShadow = true;
       const group = new THREE.Group();
-      const box = new THREE.Mesh(
-        new THREE.BoxGeometry(1.1, 0.9, 1.1),
-        new THREE.MeshStandardMaterial({
-          color: 0xef476f, emissive: 0xef476f, emissiveIntensity: 0.35, roughness: 0.5,
-        }),
-      );
-      const stripe = new THREE.Mesh(
-        new THREE.BoxGeometry(1.15, 0.22, 1.15),
-        new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 }),
-      );
-      stripe.position.y = 0.12;
-      group.add(box, stripe);
+      group.add(panel);
       group.position.copy(pos);
       this.group.add(group);
-      this.barriers.push({ t, lane, position: pos, radius: 1.5, mesh: group });
+      this.barriers.push({ t, lane, position: pos, radius: 1.9, mesh: group });
     }
   }
 
@@ -148,7 +148,12 @@ export class TrackItems {
    * 每帧检测玩家与道具的交互。
    * @returns 事件：'boost' 加速带 / 'barrier' 撞路障 / 'pickup' 拾取氮气
    */
-  update(dt: number, playerPos: THREE.Vector3, playerT: number): TrackItemEvent[] {
+  update(
+    dt: number,
+    playerPos: THREE.Vector3,
+    playerT: number,
+    playerVel?: THREE.Vector3,
+  ): TrackItemEvent[] {
     this.time += dt;
     const events: TrackItemEvent[] = [];
 
@@ -164,18 +169,17 @@ export class TrackItems {
       if (meters > 8) pad.usedByPlayer = false;
     }
 
-    // 路障：距离判定 + 反弹法线（从路障指向玩家）
+    // 路障：车在范围内且仍在朝路障靠近时才减速；不推动、不回正。
+    // 玩家倒车（速度背离路障）时不再减速，可自行倒车/转向脱困。
     for (const b of this.barriers) {
       const dx = playerPos.x - b.position.x;
       const dz = playerPos.z - b.position.z;
       const dist = Math.hypot(dx, dz);
-      if (dist < b.radius) {
-        events.push({ type: 'barrier', nx: dx, nz: dz });
-        // 把玩家推出路障范围，避免每帧连续触发
-        const push = (b.radius - dist + 0.1) / (dist || 1);
-        playerPos.x += dx * push;
-        playerPos.z += dz * push;
-      }
+      if (dist >= b.radius) continue;
+      const approaching = playerVel
+        ? (playerVel.x * -dx + playerVel.z * -dz) > 0
+        : true;
+      if (approaching) events.push({ type: 'barrier' });
     }
 
     // 氮气道具：拾取判定 + 旋转动画
@@ -215,5 +219,5 @@ export class TrackItems {
 
 export type TrackItemEvent =
   | { type: 'boost' }
-  | { type: 'barrier'; nx: number; nz: number }
+  | { type: 'barrier' }
   | { type: 'pickup' };
