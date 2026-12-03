@@ -24,9 +24,10 @@ export class Track {
   private readonly uniforms = {
     uTime: { value: 0 },
     uRepeat: { value: GAME_CONFIG.track.uvRepeat },
-    // Kenney 沥青铺在上层，这里作为缝隙透出的低调能量底层，不再喧宾夺主
-    uBaseColor: { value: new THREE.Color(0x0e1418) },
-    uFlowColor: { value: new THREE.Color(0x0d2c33) },
+    // Kenney 沥青铺在上层：底层改成接近沥青的浅灰，即使弯道拼块贴合处
+    // 有极细缝隙透出也不会形成明显黑线/闪烁。
+    uBaseColor: { value: new THREE.Color(0x9aa0a6) },
+    uFlowColor: { value: new THREE.Color(0x8b9298) },
   };
 
   private readonly halfWidth = GAME_CONFIG.track.width / 2;

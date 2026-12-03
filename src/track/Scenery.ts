@@ -45,7 +45,7 @@ export class Scenery {
     this.buildInnerComplex(); // 内场：维修站 + 帐篷 + 弧形看台
     this.buildOuterStands(); // 外圈：成排直看台
     this.buildRoadside(); // 树 + 灯柱 + 广告 + 旗帜
-    this.buildTunnel(); // 隧道拱门
+    // 用户要求移除横跨赛道的灰色拱门，已删除隧道拱门
   }
 
   private get halfWidth(): number {
@@ -147,6 +147,9 @@ export class Scenery {
     const count = Math.ceil(this.track.length / 2.4);
     const mesh = new THREE.InstancedMesh(geometry, material, count);
     const dummy = new THREE.Object3D();
+    // 关键修复：每块长度精确等于相邻块间距，既不重叠（z-fighting 闪烁）
+    // 也不留缝（缝隙会透出底层深色 shader 路面形成黑横线）。
+    const blockLength = this.track.length / count;
 
     for (let i = 0; i < count; i++) {
       const t = i / count;
@@ -154,7 +157,7 @@ export class Scenery {
       const yaw = Math.atan2(-tangent.x, -tangent.z);
       dummy.position.set(point.x, 0.01, point.z);
       dummy.rotation.set(0, yaw, 0);
-      dummy.scale.set(GAME_CONFIG.track.width, 1, 2.7);
+      dummy.scale.set(GAME_CONFIG.track.width, 1, blockLength);
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
     }
@@ -181,15 +184,16 @@ export class Scenery {
       const sign = side.dot(toCenter) > 0 ? -1 : 1;
       const outward = side.multiplyScalar(sign);
       const sand = AssetLoader.get('roadCornerLargeSandInner');
+      // 往外挪并压低，避免沙地盖到路面边缘造成 z-fighting 闪烁
       sand.position.set(
-        here.point.x + outward.x * (this.halfWidth + 2.6),
-        0.015,
-        here.point.z + outward.z * (this.halfWidth + 2.6),
+        here.point.x + outward.x * (this.halfWidth + 4.2),
+        -0.02,
+        here.point.z + outward.z * (this.halfWidth + 4.2),
       );
       sand.rotation.y = Math.atan2(-here.tangent.x, -here.tangent.z);
-      // 模型原始 1×1，铺成 7m 宽 × 7m 长
+      // 模型原始 1×1，铺成 6m 宽 × 6m 长
       const size = AssetLoader.size('roadCornerLargeSandInner');
-      sand.scale.set(7 / size.x, 1, 7 / size.z);
+      sand.scale.set(6 / size.x, 1, 6 / size.z);
       this.group.add(sand);
     }
   }
@@ -279,23 +283,19 @@ export class Scenery {
       emissiveIntensity: 0.7,
       roughness: 0.45,
     });
-    const halfW = GAME_CONFIG.track.width / 2 + 0.8;
+    // 立柱精确落在赛道两侧边缘（本地 X = ±半宽），门架平面与起跑线同一法向，
+    // 保证横跨位置不歪、不偏。用户反馈的"位置不对"多由旧版发光地面带与黑白格错位造成。
+    const halfW = GAME_CONFIG.track.width / 2;
     const poleH = 7.5;
     for (const side of [-1, 1]) {
-      const pole = new THREE.Mesh(new THREE.BoxGeometry(0.5, poleH, 0.5), neonMat);
-      pole.position.set(side * halfW, poleH / 2, 0);
+      const pole = new THREE.Mesh(new THREE.BoxGeometry(0.42, poleH, 0.42), neonMat);
+      pole.position.set(side * (halfW + 0.2), poleH / 2, 0);
       gate.add(pole);
     }
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(halfW * 2 + 0.5, 0.9, 0.6), goldMat);
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(halfW * 2 + 1.0, 0.85, 0.55), goldMat);
     beam.position.y = poleH;
     gate.add(beam);
-    // 横幅下方的发光地面带：白天改为不刺眼的青色描边，紧贴起跑线（与赛道完全对齐）
-    const strip = new THREE.Mesh(
-      new THREE.BoxGeometry(GAME_CONFIG.track.width, 0.03, 0.35),
-      neonMat,
-    );
-    strip.position.set(0, 0.045, 0);
-    gate.add(strip);
+    // 不再放贯穿赛道的发光地面带（白天里像一条错位青线）——起跑线用 roadStart 黑白格即可
     this.group.add(gate);
   }
 
@@ -397,15 +397,4 @@ export class Scenery {
     }
   }
 
-  /** 隧道拱门：跨越赛道的一座桥/隧道，对应 Sample.png 下方的拱形隧道 */
-  private buildTunnel(): void {
-    const t = 0.86;
-    const { point, tangent } = this.track.getPointAt(t);
-    const arch = AssetLoader.get('overheadRound');
-    arch.position.set(point.x, 0, point.z);
-    arch.rotation.y = Math.atan2(-tangent.x, -tangent.z);
-    const size = AssetLoader.size('overheadRound');
-    arch.scale.set((GAME_CONFIG.track.width + 4) / size.x, 9 / size.y, 1);
-    this.group.add(arch);
-  }
 }
