@@ -21,33 +21,33 @@ export interface DifficultyPreset {
 export const DIFFICULTIES: Record<AiDifficulty, DifficultyPreset> = {
   rookie: {
     label: '新手',
-    desc: 'AI 均速约 65km/h，入弯保守，适合熟悉赛道',
-    baseSpeed: 18,
+    desc: 'AI 均速约 80km/h，入弯较稳，适合熟悉赛道',
+    baseSpeed: 24,
     skillSpread: 0.22,
-    cornerSkill: 0.45,
-    cornerPenalty: 0.22, // 弯道减速占基准速度比例（越大越慢）
-    lapSpeedUp: 0.25,
-    reaction: 0.8,
+    cornerSkill: 0.5,
+    cornerPenalty: 0.19, // 弯道减速占基准速度比例（越大越慢）
+    lapSpeedUp: 0.4,
+    reaction: 0.9,
   },
   normal: {
     label: '入门',
-    desc: 'AI 均速约 92km/h，正常减速过弯，势均力敌',
-    baseSpeed: 25.5,
+    desc: 'AI 均速约 105km/h，正常减速过弯，势均力敌',
+    baseSpeed: 31,
     skillSpread: 0.16,
-    cornerSkill: 0.72,
-    cornerPenalty: 0.14,
-    lapSpeedUp: 0.45,
-    reaction: 1,
+    cornerSkill: 0.78,
+    cornerPenalty: 0.12,
+    lapSpeedUp: 0.6,
+    reaction: 1.1,
   },
   pro: {
     label: '职业',
-    desc: 'AI 均速约 118km/h，高速攻弯、主动封线，挑战极限',
-    baseSpeed: 33,
+    desc: 'AI 均速约 133km/h，高速攻弯、主动封线，挑战极限',
+    baseSpeed: 38.5,
     skillSpread: 0.10,
-    cornerSkill: 0.95,
-    cornerPenalty: 0.09,
-    lapSpeedUp: 0.7,
-    reaction: 1.35,
+    cornerSkill: 0.97,
+    cornerPenalty: 0.075,
+    lapSpeedUp: 0.9,
+    reaction: 1.45,
   },
 };
 
@@ -95,7 +95,7 @@ export const GAME_CONFIG = {
   // AI 对手（借鉴 LibreCorsa 的分级思路：不同 skill 对应不同速度）
   ai: {
     count: 4, // AI 对手数量
-    baseSpeed: 27, // 基准速度 m/s（被难度 preset 覆盖，此处为回退值）
+    baseSpeed: 31, // 基准速度 m/s（被难度 preset 覆盖，此处为回退值）
     skillSpread: 0.2, // 等级速度差
     lapSpeedUp: 0.6, // 每圈提速 m/s
     speedJitter: 1.2, // 速度随机波动幅度 m/s

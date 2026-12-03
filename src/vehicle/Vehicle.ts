@@ -160,12 +160,13 @@ export class Vehicle {
     }
 
     // 氮气尾焰：车尾 +Z 方向两团锥体，尖端朝后，默认隐藏
+    // 红色火焰：外层炽红 + 内层橙黄白热芯，叠加混合出高温喷焰质感
     const flameMat = new THREE.MeshBasicMaterial({
-      color: 0x00e5ff, transparent: true, opacity: 0.9,
+      color: 0xff2412, transparent: true, opacity: 0.9,
       blending: THREE.AdditiveBlending, depthWrite: false,
     });
     const coreMat = new THREE.MeshBasicMaterial({
-      color: 0xffffff, transparent: true, opacity: 0.95,
+      color: 0xffc21a, transparent: true, opacity: 0.95,
       blending: THREE.AdditiveBlending, depthWrite: false,
     });
     for (const x of [-0.42, 0.42]) {

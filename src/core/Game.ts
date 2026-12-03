@@ -286,19 +286,14 @@ export class Game {
     this.lastProgress = progress;
   }
 
-  /** 处理加速带 / 路障 / 氮气道具交互 */
+  /** 处理加速带 / 氮气道具交互 */
   private handleTrackItems(dt: number): void {
     const playerT = this.track.getProgress(this.vehicle.mesh.position);
-    const vel = this.vehicle.body.velocity;
-    const playerVel = new THREE.Vector3(vel.x, 0, vel.z);
-    const events: TrackItemEvent[] = this.trackItems.update(dt, this.vehicle.mesh.position, playerT, playerVel);
+    const events: TrackItemEvent[] = this.trackItems.update(dt, this.vehicle.mesh.position, playerT);
     for (const event of events) {
       if (event.type === 'boost') {
         this.vehicle.triggerBoostPad();
         this.ui.showToast('加速带！速度提升');
-      } else if (event.type === 'barrier') {
-        // 撞路障：只骤降车速、不弹开不回正，玩家自行倒车/转向脱困
-        this.vehicle.slowDownAtBarrier();
       } else if (event.type === 'pickup') {
         if (this.vehicle.addNitro()) {
           this.ui.showToast('拾取氮气！按空格释放');

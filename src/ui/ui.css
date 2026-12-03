@@ -351,14 +351,14 @@ button.secondary:hover {
   display: block;
   height: 100%;
   width: 0;
-  background: #00e5ff;
+  background: #ff3a20;
   border-radius: 4px;
   transition: width 0.2s;
 }
 
 .nitro-bar i.active {
-  background: #ffd166;
-  box-shadow: 0 0 12px #ffd166;
+  background: #ffc21a;
+  box-shadow: 0 0 14px #ff3a20;
 }
 
 .nitro-count {

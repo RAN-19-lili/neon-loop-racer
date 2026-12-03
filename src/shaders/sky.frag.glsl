@@ -81,10 +81,15 @@ void main() {
   vec3 cloudP = vec3(dir.x * 2.6, dir.y * 5.5, dir.z * 2.6)
     + vec3(uTime * 0.010, 0.0, uTime * 0.006);
   float clouds = fbm(cloudP);
-  float cloudMask = smoothstep(0.50, 0.68, clouds) * smoothstep(-0.02, 0.22, up);
+  // 高频细节叠加：让云边缘出现菜花状絮状结构，而非平滑噪声团
+  float detail = valueNoise(cloudP * 4.2) * 0.12;
+  float cloudMask = smoothstep(0.50, 0.68, clouds + detail) * smoothstep(-0.02, 0.22, up);
   // 云底偏灰、云顶与向阳面偏白，形成体积感
-  vec3 cloudShade = mix(vec3(0.62, 0.70, 0.80), vec3(1.0, 0.99, 0.96),
-    clamp(up * 1.6 + pow(max(cosSun, 0.0), 3.0) * 0.4, 0.0, 1.0));
+  float sunFacing = clamp(up * 1.6 + pow(max(cosSun, 0.0), 3.0) * 0.4, 0.0, 1.0);
+  vec3 cloudShade = mix(vec3(0.62, 0.70, 0.80), vec3(1.0, 0.99, 0.96), sunFacing);
+  // 银边：云层向阳侧边缘受阳光穿透，出现一圈明亮轮廓（forward scattering）
+  float silver = pow(max(cosSun, 0.0), 6.0) * smoothstep(0.55, 0.72, clouds + detail);
+  cloudShade += uSunColor * silver * 0.35;
   sky = mix(sky, cloudShade, cloudMask * 0.85);
 
   // ---- 地平线辉光带：贴地面一道浅色雾光，衔接场景雾 ----
