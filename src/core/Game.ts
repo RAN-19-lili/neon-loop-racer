@@ -1,46 +1,50 @@
 import * as CANNON from 'cannon-es';
-import { GAME_CONFIG } from '../config/game';
+import { GAME_CONFIG, runtimeConfig, type AiDifficulty } from '../config/game';
 import { CameraRig } from './CameraRig';
 import { SceneCore } from './Scene';
 import { Track } from '../track/Track';
+import { TrackItems, type TrackItemEvent } from '../track/TrackItems';
 import { Vehicle, type DriveInput } from '../vehicle/Vehicle';
 import { RivalField } from '../ai/Rival';
 import { formatTime, UI } from '../ui/UI';
 import type { MapCar } from '../ui/MiniMap';
 
-type GameState = 'menu' | 'countdown' | 'racing' | 'finished';
+type GameState = 'menu' | 'countdown' | 'racing' | 'paused' | 'finished';
 
 /**
- * 游戏总控：状态机 + 主循环 + 圈数判定 + 存档。
- * 闭环：主菜单 → 倒计时 → 竞速 HUD → 冲线结算 → 重开 / 回菜单
+ * 游戏总控：状态机 + 主循环 + 圈数判定 + 道具 + 存档。
+ * 闭环：主菜单(选难度) → 倒计时 → 竞速 HUD → ESC 暂停 → 冲线结算 → 重开/回菜单
  */
 export class Game {
   private readonly core: SceneCore;
   private readonly rig: CameraRig;
   private readonly world: CANNON.World;
   private readonly track: Track;
+  private readonly trackItems: TrackItems;
   private readonly vehicle: Vehicle;
   private readonly rivals: RivalField;
   private readonly ui: UI;
 
-  // 俯视观察模式（?view=top）：仅用于检查场景布局 / 答辩全景截图，
-  // 只接管相机，不影响驾驶、碰撞、圈数、名次等任何玩法逻辑。
   private readonly spectator = new URLSearchParams(window.location.search).get('view') === 'top';
 
   private state: GameState = 'menu';
+  /** 暂停前状态：用于 ESC 恢复 */
+  private pausedFrom: GameState = 'racing';
   private countdown = 0;
   private lastCountdownShown = Number.NaN;
   private raceTime = 0;
   private lapStartTime = 0;
   private lap = 1;
-  private nextCheckpoint = 1;
+  /** 玩家上一帧的赛道进度（0~1），用于过起跑线判定 */
+  private lastProgress = 0;
+  /** 本圈是否已走过半程（防止在起点附近来回刷圈） */
+  private halfLapReached = false;
   private bestLap: number | null;
   private readonly keys = new Set<string>();
 
   constructor(sceneRoot: HTMLElement, uiRoot: HTMLElement) {
     this.core = new SceneCore(sceneRoot);
 
-    // 物理世界：先放一个静态地面，后续扩展碰撞体时直接复用
     this.world = new CANNON.World({ gravity: new CANNON.Vec3(0, -9.82, 0) });
     const ground = new CANNON.Body({ mass: 0, shape: new CANNON.Plane() });
     ground.quaternion.setFromEuler(-Math.PI / 2, 0, 0);
@@ -49,13 +53,16 @@ export class Game {
     this.track = new Track();
     this.core.scene.add(this.track.group);
 
+    // 赛道互动道具：加速带 / 路障 / 氮气
+    this.trackItems = new TrackItems(this.track);
+    this.core.scene.add(this.trackItems.group);
+
     this.vehicle = new Vehicle(this.world);
     const start = this.track.getStartTransform();
     this.vehicle.reset(start.position, start.yaw);
     this.vehicle.syncMesh(0);
     this.core.scene.add(this.vehicle.mesh);
 
-    // AI 对手车队：沿样条巡道，参与名次排序，带碰撞体防止穿模
     this.rivals = new RivalField(this.track, this.core.scene, this.world);
 
     this.rig = new CameraRig(this.core.camera);
@@ -65,8 +72,20 @@ export class Game {
     this.ui.onStart = () => this.startRace();
     this.ui.onRestart = () => this.startRace();
     this.ui.onMenu = () => this.toMenu();
+    this.ui.onResume = () => this.resumeGame();
+    this.ui.onQuit = () => this.quitGame();
+    this.ui.onDifficultyChange = (d) => this.setDifficulty(d);
+    this.ui.onQualityChange = (high) => this.setQuality(high);
 
     this.bestLap = this.loadBest();
+    // 恢复上次选择的难度
+    const savedDifficulty = this.loadDifficulty();
+    if (savedDifficulty) {
+      runtimeConfig.difficulty = savedDifficulty;
+      this.ui.setDifficulty(savedDifficulty);
+    }
+    this.rivals.setDifficulty(runtimeConfig.difficulty);
+
     if (this.spectator) {
       this.ui.hideAll();
     } else {
@@ -87,13 +106,10 @@ export class Game {
 
   private update(dt: number): void {
     this.track.update(dt);
-    // 大气天空：推进时间与相机跟随（玩法无关，俯视模式同样生效）
     this.core.sky.update(dt, this.core.camera.position);
 
-    // 俯视观察模式：相机固定俯瞰赛道全景，立即返回，玩法逻辑不推进
+    // 俯视观察模式：只接管相机，玩法逻辑不推进
     if (this.spectator) {
-      const c = this.track.getPointAt(0).point.clone();
-      // 用赛道采样中心作为俯瞰目标
       let sx = 0;
       let sz = 0;
       for (const s of this.track.samples) {
@@ -102,7 +118,6 @@ export class Game {
       }
       sx /= this.track.samples.length;
       sz /= this.track.samples.length;
-      c.set(sx, 0, sz);
       this.core.camera.position.set(sx - 5, 95, sz + 95);
       this.core.camera.lookAt(sx, 0, sz - 5);
       this.core.camera.fov = 60;
@@ -125,39 +140,46 @@ export class Game {
         this.raceTime = 0;
         this.lapStartTime = 0;
         this.lap = 1;
-        this.nextCheckpoint = 1;
+        this.lastProgress = this.track.getProgress(this.vehicle.mesh.position);
+        this.halfLapReached = false;
         this.ui.showLapFlash(1);
+        // 第一圈掉落一个氮气道具
+        this.trackItems.spawnPickupForLap(1);
       }
     }
 
-    // 只有倒计时和竞速中才推进物理；结算/菜单画面冻结，车辆真正停下
+    // 暂停 / 结算 / 菜单：物理与 AI 全部冻结
     const active = this.state === 'countdown' || this.state === 'racing';
 
     if (this.state === 'racing') {
       this.vehicle.setInput(this.readInput());
       this.raceTime += dt;
-      // AI 先推进并同步碰撞体，让本帧物理步进就能处理车车碰撞
       this.rivals.update(dt, { progress: this.playerProgress, lane: 0 });
     }
 
     if (active) {
-      // 顺序：AI 就位 → 施力 → 物理步进 → 同步渲染网格
-      this.vehicle.update();
+      this.vehicle.update(dt);
       this.world.step(1 / 60, dt, 3);
       this.vehicle.syncMesh(dt);
     }
 
     if (this.state === 'racing') {
       this.checkTrackBounds();
-      this.checkCheckpoints();
+      this.checkLapByProgress();
+      this.handleTrackItems(dt);
       this.ui.updateHud({
         speedKmh: this.vehicle.speed * 3.6,
         lap: this.lap,
         totalLaps: GAME_CONFIG.totalLaps,
         time: this.raceTime,
+        lapTime: this.raceTime - this.lapStartTime,
         bestLap: this.bestLap,
         rank: this.calculateRank(),
         totalRacers: GAME_CONFIG.ai.count + 1,
+        gear: 0,
+        nitroCharges: this.vehicle.nitroCharges,
+        nitroActive: this.vehicle.nitroTime > 0,
+        boosting: this.vehicle.boostTime > 0,
       });
       this.updateMiniMap();
     }
@@ -165,10 +187,6 @@ export class Game {
     this.rig.update(this.vehicle.mesh, dt, this.vehicle.speed);
   }
 
-  /**
-   * 刷新 HUD 实时路线图：把玩家与所有 AI 的世界坐标/朝向收集起来。
-   * 用渲染网格的 mesh.rotation.y（与物理刚体同步），保证箭头朝向与车身一致。
-   */
   private updateMiniMap(): void {
     const cars: MapCar[] = this.rivals.rivals.map((rival) => ({
       x: rival.mesh.position.x,
@@ -186,12 +204,12 @@ export class Game {
     this.ui.updateMiniMap(cars, this.lap, GAME_CONFIG.totalLaps);
   }
 
-  /** 玩家全局进度，口径与 AI 一致：已完成圈数 + 当前圈弧长比例 */
+  /** 玩家全局进度：已完成圈数 + 当前圈弧长比例 */
   private get playerProgress(): number {
     return (this.lap - 1) + this.track.getProgress(this.vehicle.mesh.position);
   }
 
-  /** 名次：把所有车的全局进度降序排序，找玩家所在位置 */
+  /** 名次：所有车全局进度降序，找玩家位置 */
   private calculateRank(): number {
     const all = [this.playerProgress, ...this.rivals.rivals.map((r) => r.progress)];
     const sorted = [...all].sort((a, b) => b - a);
@@ -204,11 +222,11 @@ export class Game {
       throttle: has('w', 'arrowup') ? 1 : 0,
       brake: has('s', 'arrowdown') ? 1 : 0,
       steer: (has('a', 'arrowleft') ? 1 : 0) - (has('d', 'arrowright') ? 1 : 0),
-      handbrake: has(' '),
+      handbrake: has('shift'), // 手刹漂移改到 Shift（空格让给氮气）
+      nitro: has(' '),
     };
   }
 
-  /** 冲出赛道边界自动回正，避免玩家卡在场外 */
   private checkTrackBounds(): void {
     const position = this.vehicle.mesh.position;
     const { distance } = this.track.getNearestSample(position);
@@ -220,35 +238,57 @@ export class Game {
     }
   }
 
-  /** 必须按顺序通过检查点，通过 0 号门才算完成一圈 */
-  private checkCheckpoints(): void {
-    const target = this.track.checkpoints[this.nextCheckpoint];
-    const position = this.vehicle.mesh.position;
-    const dx = position.x - target.x;
-    const dz = position.z - target.z;
-    const radius = GAME_CONFIG.track.checkpointRadius;
-    if (dx * dx + dz * dz > radius * radius) return;
+  /**
+   * 圈数判定：基于赛道进度过零（跨过起跑线），不再依赖顺序检查点。
+   * 解决"被套圈/回正跳过检查点后无法进下一圈"的问题。
+   * 判定条件：本圈曾走过半程 + 进度从 >0.8 跨到 <0.2（正向过线）。
+   */
+  private checkLapByProgress(): void {
+    const progress = this.track.getProgress(this.vehicle.mesh.position);
+    if (progress > 0.45) this.halfLapReached = true;
 
-    if (this.nextCheckpoint !== 0) {
-      this.nextCheckpoint = (this.nextCheckpoint + 1) % this.track.checkpoints.length;
-      return;
-    }
+    const crossedLine = this.lastProgress > 0.8 && progress < 0.2;
+    if (crossedLine && this.halfLapReached) {
+      const lapTime = this.raceTime - this.lapStartTime;
+      this.lapStartTime = this.raceTime;
+      if (this.bestLap === null || lapTime < this.bestLap) {
+        this.bestLap = lapTime;
+        this.saveBest();
+      }
+      this.lap += 1;
+      this.halfLapReached = false;
 
-    const lapTime = this.raceTime - this.lapStartTime;
-    this.lapStartTime = this.raceTime;
-    if (this.bestLap === null || lapTime < this.bestLap) {
-      this.bestLap = lapTime;
-      this.saveBest();
+      if (this.lap > GAME_CONFIG.totalLaps) {
+        this.finish();
+        return;
+      }
+      this.ui.showLapFlash(this.lap);
+      this.ui.showToast(`完成第 ${this.lap - 1} 圈 · ${formatTime(lapTime)}`);
+      // 每一圈在随机位置掉落一个氮气道具
+      this.trackItems.spawnPickupForLap(this.lap);
     }
-    this.lap += 1;
+    this.lastProgress = progress;
+  }
 
-    if (this.lap > GAME_CONFIG.totalLaps) {
-      this.finish();
-      return;
+  /** 处理加速带 / 路障 / 氮气道具交互 */
+  private handleTrackItems(dt: number): void {
+    const playerT = this.track.getProgress(this.vehicle.mesh.position);
+    const events: TrackItemEvent[] = this.trackItems.update(dt, this.vehicle.mesh.position, playerT);
+    for (const event of events) {
+      if (event.type === 'boost') {
+        this.vehicle.triggerBoostPad();
+        this.ui.showToast('加速带！速度提升');
+      } else if (event.type === 'barrier') {
+        this.vehicle.bounceOff(event.nx, event.nz);
+        this.vehicle.syncMesh(0);
+      } else if (event.type === 'pickup') {
+        if (this.vehicle.addNitro()) {
+          this.ui.showToast('拾取氮气！按空格释放');
+        } else {
+          this.ui.showToast('氮气已满');
+        }
+      }
     }
-    this.ui.showLapFlash(this.lap);
-    this.ui.showToast(`完成第 ${this.lap - 1} 圈 · ${formatTime(lapTime)}`);
-    this.nextCheckpoint = 1;
   }
 
   private finish(): void {
@@ -277,6 +317,44 @@ export class Game {
     this.ui.showMenu(this.bestLap);
   }
 
+  /** ESC 暂停：冻结物理与 AI，显示暂停菜单 */
+  private pauseGame(): void {
+    if (this.state !== 'racing' && this.state !== 'countdown') return;
+    this.pausedFrom = this.state;
+    this.state = 'paused';
+    this.vehicle.clearInput();
+    this.ui.showPause();
+  }
+
+  private resumeGame(): void {
+    if (this.state !== 'paused') return;
+    this.state = this.pausedFrom;
+    this.ui.hidePause();
+    if (this.state === 'countdown') this.ui.showCountdown(String(Math.ceil(this.countdown)));
+  }
+
+  /** 退出游戏：尝试关闭窗口；浏览器不允许关闭时回主菜单 */
+  private quitGame(): void {
+    window.close();
+    // 大多数浏览器禁止脚本关闭非脚本打开的窗口，1 秒后回菜单兜底
+    window.setTimeout(() => {
+      if (this.state === 'paused') this.toMenu();
+    }, 800);
+  }
+
+  /** 主菜单/设置里切换 AI 难度 */
+  private setDifficulty(difficulty: AiDifficulty): void {
+    runtimeConfig.difficulty = difficulty;
+    this.rivals.setDifficulty(difficulty);
+    this.saveDifficulty(difficulty);
+  }
+
+  /** 画质切换：控制阴影与像素比 */
+  private setQuality(high: boolean): void {
+    this.core.renderer.shadowMap.enabled = high;
+    this.core.renderer.setPixelRatio(high ? Math.min(window.devicePixelRatio, 1.5) : 1);
+  }
+
   private resetRace(): void {
     const start = this.track.getStartTransform();
     this.vehicle.reset(start.position, start.yaw);
@@ -284,9 +362,11 @@ export class Game {
     this.raceTime = 0;
     this.lapStartTime = 0;
     this.lap = 1;
-    this.nextCheckpoint = 1;
+    this.lastProgress = 0;
+    this.halfLapReached = false;
     this.lastCountdownShown = Number.NaN;
     this.rivals.reset();
+    this.trackItems.reset();
   }
 
   private loadBest(): number | null {
@@ -306,31 +386,59 @@ export class Game {
     localStorage.setItem(GAME_CONFIG.storageKey, JSON.stringify({ bestLap: this.bestLap }));
   }
 
+  private loadDifficulty(): AiDifficulty | null {
+    try {
+      const raw = localStorage.getItem(GAME_CONFIG.difficultyKey);
+      if (raw === 'rookie' || raw === 'normal' || raw === 'pro') return raw;
+    } catch { /* 忽略隐私模式下的存储异常 */ }
+    return null;
+  }
+
+  private saveDifficulty(difficulty: AiDifficulty): void {
+    try {
+      localStorage.setItem(GAME_CONFIG.difficultyKey, difficulty);
+    } catch { /* 忽略 */ }
+  }
+
   private bindKeys(): void {
     window.addEventListener('keydown', (event) => {
       const key = event.key.toLowerCase();
-      if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(key)) {
+      if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' ', 'shift'].includes(key)) {
         event.preventDefault();
       }
       this.keys.add(key);
       if (event.code === 'Space') this.keys.add(' ');
 
-      if ((key === 'enter' || event.code === 'Space') &&
-          (this.state === 'menu' || this.state === 'finished')) {
+      // ESC：暂停 / 继续（设置面板打开时先返回暂停面板）
+      if (event.key === 'Escape') {
+        if (this.state === 'paused') {
+          if (!this.ui.isPauseVisible()) return;
+          this.resumeGame();
+        } else {
+          this.pauseGame();
+        }
+        return;
+      }
+
+      if ((key === 'enter') && (this.state === 'menu' || this.state === 'finished')) {
         this.startRace();
       }
       if (key === 'r' && this.state === 'racing') {
         this.track.resetBodyToTrack(this.vehicle.body);
         this.vehicle.syncMesh(0);
+        // 回正后重新同步进度，避免误判过线
+        this.lastProgress = this.track.getProgress(this.vehicle.mesh.position);
         this.ui.showToast('已回到赛道');
       }
-      // 视角固定为追尾相机，不再提供 C 键切换座舱视角
     });
 
     window.addEventListener('keyup', (event) => {
       this.keys.delete(event.key.toLowerCase());
       if (event.code === 'Space') this.keys.delete(' ');
     });
-    window.addEventListener('blur', () => this.keys.clear());
+    window.addEventListener('blur', () => {
+      this.keys.clear();
+      if (this.state === 'racing') this.pauseGame();
+    });
   }
 }
