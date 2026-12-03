@@ -9,7 +9,7 @@ body {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: #070914;
+  background: #bfe0f5;
   color: #e8f4ff;
   font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
 }
@@ -34,13 +34,13 @@ body {
   left: 50%;
   top: 50%;
   transform: translate(-50%, -50%);
-  min-width: 380px;
-  padding: 36px 44px;
+  min-width: 400px;
+  padding: 32px 40px;
   text-align: center;
-  background: rgba(8, 14, 30, 0.86);
-  border: 1px solid rgba(0, 229, 255, 0.45);
+  background: rgba(10, 24, 40, 0.92);
+  border: 1px solid rgba(0, 200, 230, 0.5);
   border-radius: 16px;
-  box-shadow: 0 0 40px rgba(0, 229, 255, 0.12);
+  box-shadow: 0 20px 60px rgba(0, 30, 60, 0.4), 0 0 40px rgba(0, 200, 230, 0.15);
   pointer-events: auto;
 }
 
@@ -52,9 +52,9 @@ body {
 }
 
 .panel h2 {
-  margin: 0 0 16px;
+  margin: 0 0 18px;
   font-size: 26px;
-  color: #ff2d95;
+  color: #ffd166;
 }
 
 .panel p {
@@ -65,7 +65,7 @@ body {
 }
 
 .panel .hint {
-  font-size: 13px;
+  font-size: 12px;
   color: #7f9bb5;
 }
 
@@ -74,8 +74,68 @@ body {
   font-size: 14px;
 }
 
+/* 难度选择 */
+.difficulty-select {
+  margin: 18px 0 12px;
+  padding: 14px 18px;
+  background: rgba(0, 0, 0, 0.25);
+  border-radius: 10px;
+}
+
+.difficulty-title {
+  font-size: 13px;
+  letter-spacing: 2px;
+  color: #8fb8d8;
+  margin-bottom: 10px;
+}
+
+.difficulty-row {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+.difficulty-row button,
+button.difficulty-btn {
+  margin: 2px;
+  padding: 8px 18px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #a9c4dd;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(143, 184, 216, 0.35);
+  border-radius: 8px;
+}
+
+.difficulty-row button:hover,
+button.difficulty-btn:hover {
+  background: rgba(0, 229, 255, 0.18);
+  color: #fff;
+  transform: none;
+}
+
+.difficulty-row button.active,
+button.difficulty-btn.active {
+  background: #00e5ff;
+  color: #06121f;
+  border-color: #00e5ff;
+  box-shadow: 0 0 18px rgba(0, 229, 255, 0.5);
+}
+
+.difficulty-row.small button {
+  padding: 6px 12px;
+  font-size: 12px;
+}
+
+.difficulty-desc {
+  margin: 10px 0 0 !important;
+  font-size: 12px !important;
+  color: #ffd166 !important;
+}
+
 button {
-  margin: 18px 8px 4px;
+  margin: 14px 6px 2px;
   padding: 12px 30px;
   font-size: 15px;
   font-weight: 600;
@@ -93,12 +153,36 @@ button:hover {
 }
 
 button.secondary {
-  background: #ff2d95;
-  color: #fff;
+  background: rgba(255, 255, 255, 0.1);
+  color: #cfe4f5;
+  border: 1px solid rgba(143, 184, 216, 0.3);
 }
 
 button.secondary:hover {
-  background: #ff6bb0;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+/* 设置行 */
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+  border-bottom: 1px solid rgba(143, 184, 216, 0.15);
+  font-size: 14px;
+  color: #cfe4f5;
+}
+
+.setting-buttons {
+  display: flex;
+  gap: 6px;
+}
+
+.setting-buttons button {
+  margin: 0;
+  padding: 6px 16px;
+  font-size: 13px;
 }
 
 .countdown {
@@ -110,11 +194,10 @@ button.secondary:hover {
   font-weight: 700;
   letter-spacing: 6px;
   color: #00e5ff;
-  text-shadow: 0 0 30px rgba(0, 229, 255, 0.6);
+  text-shadow: 0 0 30px rgba(0, 229, 255, 0.7), 0 4px 12px rgba(0, 0, 0, 0.4);
   display: none;
 }
 
-/* 经过起点的圈数提示：居中偏上，避开倒计时(42%)与 toast(14%) */
 .lap-flash {
   position: absolute;
   left: 50%;
@@ -143,50 +226,192 @@ button.secondary:hover {
   100% { opacity: 0; transform: translate(-50%, -50%) scale(1.04); }
 }
 
-.hud {
+/* ===== 底部信息栏（参考 LibreCorsa 的分栏布局，独立实现） ===== */
+.hud-bottom {
   position: absolute;
-  top: 20px;
-  left: 20px;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
   display: none;
+  width: min(1180px, calc(100% - 40px));
+  height: 112px;
+  align-items: stretch;
   gap: 10px;
-  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
 }
 
-.hud-item {
-  min-width: 130px;
-  padding: 10px 14px;
-  background: rgba(8, 14, 30, 0.7);
+.hud-left,
+.hud-right {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.hud-left {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 5px;
+  width: 268px;
+}
+
+.hud-center {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 6px 20px 8px;
+  background: rgba(8, 18, 32, 0.9);
+  border: 1px solid rgba(0, 200, 230, 0.4);
+  border-radius: 12px;
+  box-shadow: 0 8px 30px rgba(0, 20, 40, 0.45);
+}
+
+.hud-card,
+.rank-card {
+  padding: 5px 10px;
+  min-width: 120px;
+  background: rgba(8, 18, 32, 0.86);
   border-left: 3px solid #00e5ff;
   border-radius: 6px;
-  font-size: 13px;
-  color: #9fbcd4;
 }
 
-.hud-item b {
+.hud-card .label,
+.rank-card .label,
+.gear-label,
+.nitro-label {
   display: block;
-  margin-top: 3px;
-  font-size: 22px;
-  font-variant-numeric: tabular-nums;
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  color: #8fb8d8;
+  white-space: nowrap;
+}
+
+.hud-card b {
+  display: block;
+  margin-top: 2px;
+  font-size: 17px;
   color: #fff;
 }
 
-/* 实时路线图：右下角固定，简约俯视赛道轮廓 + 赛车位置 */
+.gear-box {
+  position: absolute;
+  left: 20px;
+  top: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+}
+
+.gear-box b {
+  font-size: 38px;
+  line-height: 1;
+  color: #ffd166;
+  text-shadow: 0 0 16px rgba(255, 209, 102, 0.5);
+}
+
+.speed-box {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.speed-box b {
+  font-size: 58px;
+  line-height: 0.95;
+  font-weight: 800;
+  color: #fff;
+  text-shadow: 0 0 20px rgba(0, 229, 255, 0.4);
+}
+
+.speed-unit {
+  font-size: 16px;
+  color: #8fb8d8;
+}
+
+.nitro-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.nitro-bar {
+  width: 160px;
+  height: 8px;
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.nitro-bar i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: #00e5ff;
+  border-radius: 4px;
+  transition: width 0.2s;
+}
+
+.nitro-bar i.active {
+  background: #ffd166;
+  box-shadow: 0 0 12px #ffd166;
+}
+
+.nitro-count {
+  font-size: 12px;
+  color: #cfe4f5;
+}
+
+.status-line {
+  margin-top: 3px;
+  font-size: 11px;
+  color: #8fb8d8;
+  letter-spacing: 1px;
+}
+
+.status-line.boost {
+  color: #ffd166;
+  font-weight: 700;
+}
+
+.rank-card {
+  border-left-color: #ffd166;
+  min-width: 110px;
+  text-align: right;
+}
+
+.rank-card b {
+  display: block;
+  margin-top: 2px;
+  font-size: 22px;
+  color: #ffd166;
+}
+
+.hud-right {
+  align-items: flex-end;
+}
+
+/* 实时路线图：右下角，位于底部信息栏上方 */
 .minimap {
   position: absolute;
   right: 20px;
-  bottom: 20px;
+  bottom: 148px;
   display: none;
   padding: 6px;
-  background: rgba(6, 12, 24, 0.78);
-  border: 1px solid rgba(0, 229, 255, 0.4);
+  background: rgba(6, 16, 28, 0.85);
+  border: 1px solid rgba(0, 200, 230, 0.4);
   border-radius: 10px;
-  box-shadow: 0 0 24px rgba(0, 229, 255, 0.1);
+  box-shadow: 0 0 24px rgba(0, 200, 230, 0.15);
 }
 
 .minimap canvas {
   display: block;
-  width: 260px;
-  height: 200px;
+  width: 220px;
+  height: 170px;
   border-radius: 6px;
 }
 
@@ -196,11 +421,11 @@ button.secondary:hover {
   top: 14%;
   transform: translateX(-50%);
   padding: 10px 20px;
-  background: rgba(8, 14, 30, 0.82);
-  border: 1px solid rgba(255, 45, 149, 0.6);
+  background: rgba(8, 18, 32, 0.88);
+  border: 1px solid rgba(255, 209, 102, 0.6);
   border-radius: 8px;
   font-size: 14px;
-  color: #ffb3d4;
+  color: #ffd166;
   opacity: 0;
   transition: opacity 0.25s;
 }

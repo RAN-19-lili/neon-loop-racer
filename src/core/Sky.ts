@@ -4,13 +4,13 @@ import skyFragment from '../shaders/sky.frag.glsl?raw';
 
 /**
  * 大气天空穹顶：一个以相机为中心的巨大球体（BackSide 渲染），
- * 片元着色器做瑞利/米氏散射近似、程序化星空、fbm 薄云与地平线辉光。
+ * 片元着色器做瑞利/米氏散射近似、fbm 程序化白云与地平线辉光（白天模式）。
  * 这是本项目的核心图形学考点之一（与车漆、点阵地台、赛道 shader 并列）。
  *
  * 设计要点：
  *   - 球体每帧跟随相机位置，相机永远在球内，不会出现"走出天空"的穿帮；
  *   - depthWrite=false + renderOrder=-1，保证天空永远画在最底层、不遮挡场景；
- *   - 颜色在 ACES 色调映射前给出，靠渲染器统一压到低模夜色的色调。
+ *   - 颜色在 ACES 色调映射前给出，靠渲染器统一色调映射。
  */
 export class Sky {
   readonly mesh: THREE.Mesh;
@@ -28,10 +28,11 @@ export class Sky {
       uTime: { value: 0 },
       // 与 Scene 主光方向一致（70,110,40），归一化后指向太阳
       uSunDir: { value: new THREE.Vector3(70, 110, 40).normalize() },
-      uZenith: { value: new THREE.Color(0x14265a) },
-      uHorizon: { value: new THREE.Color(0x4a6399) },
-      uSunColor: { value: new THREE.Color(0xffd0a0) },
-      uGround: { value: new THREE.Color(0x070914) }, // 与雾同色，地平线无缝衔接
+      // 白天：饱和蓝天顶 + 浅蓝白地平线 + 暖白太阳
+      uZenith: { value: new THREE.Color(0x3f8fd8) },
+      uHorizon: { value: new THREE.Color(0xbfe0f5) },
+      uSunColor: { value: new THREE.Color(0xfff4d6) },
+      uGround: { value: new THREE.Color(0x9db8c4) }, // 与白天雾同色，地平线无缝衔接
     };
 
     const material = new THREE.ShaderMaterial({

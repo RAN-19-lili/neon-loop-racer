@@ -5,8 +5,10 @@ export class CameraRig {
   mode: 'chase' | 'cockpit' = 'chase';
 
   private readonly lookTarget = new THREE.Vector3();
+  private readonly lookSmooth = new THREE.Vector3();
   private readonly desired = new THREE.Vector3();
   private readonly forward = new THREE.Vector3();
+  private initialized = false;
 
   constructor(private readonly camera: THREE.PerspectiveCamera) {}
 
@@ -41,7 +43,14 @@ export class CameraRig {
       this.camera.position.lerp(this.desired, 1 - Math.exp(-16 * dt));
     }
 
-    this.camera.lookAt(this.lookTarget);
+    // 注视点同样平滑：直接 lookAt 抖动目标会让画面高频晃动
+    if (!this.initialized) {
+      this.lookSmooth.copy(this.lookTarget);
+      this.initialized = true;
+    } else {
+      this.lookSmooth.lerp(this.lookTarget, 1 - Math.exp(-10 * dt));
+    }
+    this.camera.lookAt(this.lookSmooth);
     const targetFov = 62 + Math.min(speed * 0.28, 10);
     this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 3);
     this.camera.updateProjectionMatrix();

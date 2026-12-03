@@ -10,9 +10,12 @@ export interface DriveInput {
   brake: number; // 0 ~ 1
   steer: number; // -1 右 ~ +1 左
   handbrake: boolean;
+  nitro: boolean; // 空格：释放氮气（有存量时生效）
 }
 
-const IDLE_INPUT: DriveInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
+const IDLE_INPUT: DriveInput = {
+  throttle: 0, brake: 0, steer: 0, handbrake: false, nitro: false,
+};
 
 /**
  * 低模赛车：刚体 + 简化驾驶模型。
@@ -29,6 +32,19 @@ export class Vehicle {
   private readonly wheelSpinners: THREE.Group[] = [];
   // 车漆材质的 uTime 引用，每帧更新驱动扫光动画
   private readonly paintUniforms: THREE.IUniform[] = [];
+
+  // 渲染平滑：物理刚体每帧步进会有微小数值抖动，直接同步给网格会让车身"发抖"。
+  // 这里把网格的位置/朝向做指数平滑跟随，视觉稳、物理判定仍用刚体真值。
+  private readonly smoothPos = new THREE.Vector3();
+  private readonly smoothQuat = new THREE.Quaternion();
+  private meshInitialized = false;
+  private lastSteer = 0;
+
+  // 氮气 / 加速带状态
+  nitroCharges = 0;
+  nitroTime = 0; // >0 表示氮气生效中
+  boostTime = 0; // >0 表示加速带生效中
+  private nitroLatch = false; // 空格按住只触发一次，避免瞬间耗光存量
 
   constructor(world: CANNON.World) {
     const cfg = GAME_CONFIG.vehicle;
@@ -153,10 +169,20 @@ export class Vehicle {
     return Math.hypot(this.body.velocity.x, this.body.velocity.z);
   }
 
-  /** 物理步进前调用：施加油门/刹车、转向角速度与侧向抓地力 */
-  update(): void {
+  /** 物理步进前调用：施加油门/刹车、转向、抓地力与氮气 */
+  update(dt = 1 / 60): void {
     const cfg = GAME_CONFIG.vehicle;
-    const { throttle, brake, steer, handbrake } = this.input;
+    const { throttle, brake, steer, handbrake, nitro } = this.input;
+
+    // ---- 氮气触发：按下瞬间消耗一次存量，边沿触发避免按住连耗 ----
+    if (nitro && !this.nitroLatch && this.nitroCharges > 0) {
+      this.nitroCharges -= 1;
+      this.nitroTime = cfg.nitroDuration;
+    }
+    this.nitroLatch = nitro;
+    const boosting = this.nitroTime > 0;
+    if (boosting) this.nitroTime = Math.max(0, this.nitroTime - dt);
+    if (this.boostTime > 0) this.boostTime = Math.max(0, this.boostTime - dt);
 
     // 车头 -Z / 车身右侧 +X，随刚体四元数旋转到世界空间
     const forward = this.body.quaternion.vmult(new CANNON.Vec3(0, 0, -1));
@@ -164,44 +190,89 @@ export class Vehicle {
 
     if (throttle > 0) this.body.applyForce(forward.scale(throttle * cfg.engineForce));
     if (brake > 0) this.body.applyForce(forward.scale(-brake * cfg.brakeForce));
+    // 氮气/加速带：叠加额外推力，即使松开油门也有推背感
+    if (boosting) this.body.applyForce(forward.scale(cfg.nitroForce));
+    if (this.boostTime > 0) this.body.applyForce(forward.scale(cfg.nitroForce * 0.7));
 
     const speed = this.speed;
-    const speedFactor = Math.min(1, speed / 8);
-    this.body.angularVelocity.y =
-      steer * cfg.steerRate * speedFactor * (handbrake ? 1.45 : 1);
+    // ---- 转向平滑：不再每帧硬写角速度（硬写与物理求解器打架是抖动主因），
+    //      改为对目标角速度做指数逼近，并随速度收敛转向幅度 ----
+    const speedFactor = Math.min(1, speed / 9);
+    const targetYawRate = steer * cfg.steerRate * speedFactor * (handbrake ? 1.45 : 1);
+    this.lastSteer += (steer - this.lastSteer) * Math.min(1, dt * 12);
+    const smoothedTarget = this.lastSteer * cfg.steerRate * speedFactor * (handbrake ? 1.45 : 1);
+    void targetYawRate;
+    const currentYaw = this.body.angularVelocity.y;
+    this.body.angularVelocity.y = currentYaw + (smoothedTarget - currentYaw) * Math.min(1, dt * 14);
 
     // 侧向抓地：抵消侧滑速度；手刹时抓地骤降形成漂移
     const lateralSpeed = this.body.velocity.dot(right);
     const grip = handbrake ? cfg.driftGripScale : 1;
     this.body.applyForce(right.scale(-lateralSpeed * cfg.gripForce * grip));
 
-    // 限速，避免长直道无限加速
-    if (speed > cfg.maxSpeed) {
-      const ratio = cfg.maxSpeed / speed;
+    // 限速：氮气/加速带期间上限提高，修复旧的 34m/s（122km/h）卡速
+    const speedLimit = cfg.maxSpeed + (boosting ? cfg.nitroSpeedBonus : 0)
+      + (this.boostTime > 0 ? cfg.boostPadSpeed : 0);
+    if (speed > speedLimit) {
+      const ratio = speedLimit / speed;
       this.body.velocity.x *= ratio;
       this.body.velocity.z *= ratio;
     }
-
   }
 
-  /** 物理步进后调用：把刚体姿态同步给渲染网格，并驱动车轮动画 */
+  /** 拾取氮气道具 */
+  addNitro(): boolean {
+    if (this.nitroCharges >= GAME_CONFIG.vehicle.nitroChargesMax) return false;
+    this.nitroCharges += 1;
+    return true;
+  }
+
+  /** 经过加速带：瞬间提速并给一小段持续推力 */
+  triggerBoostPad(): void {
+    this.boostTime = GAME_CONFIG.vehicle.boostPadDuration;
+    const forward = this.body.quaternion.vmult(new CANNON.Vec3(0, 0, -1));
+    this.body.velocity.x += forward.x * GAME_CONFIG.vehicle.boostPadSpeed;
+    this.body.velocity.z += forward.z * GAME_CONFIG.vehicle.boostPadSpeed;
+  }
+
+  /** 撞上路障：沿撞击法线反弹并损失部分速度 */
+  bounceOff(normalX: number, normalZ: number): void {
+    const strength = GAME_CONFIG.vehicle.barrierBounce;
+    const len = Math.hypot(normalX, normalZ) || 1;
+    this.body.velocity.x = (this.body.velocity.x * 0.35) + (normalX / len) * strength;
+    this.body.velocity.z = (this.body.velocity.z * 0.35) + (normalZ / len) * strength;
+  }
+
+  /** 物理步进后调用：把刚体姿态平滑同步给渲染网格，并驱动车轮动画 */
   syncMesh(dt: number): void {
     // 推进车漆 shader 时间，驱动扫过流光
     for (const uniform of this.paintUniforms) uniform.value += dt;
 
-    this.mesh.position.set(this.body.position.x, this.body.position.y, this.body.position.z);
-    this.mesh.quaternion.set(
-      this.body.quaternion.x,
-      this.body.quaternion.y,
-      this.body.quaternion.z,
-      this.body.quaternion.w,
+    const bodyPos = new THREE.Vector3(this.body.position.x, this.body.position.y, this.body.position.z);
+    const bodyQuat = new THREE.Quaternion(
+      this.body.quaternion.x, this.body.quaternion.y,
+      this.body.quaternion.z, this.body.quaternion.w,
     );
+    if (!this.meshInitialized) {
+      this.smoothPos.copy(bodyPos);
+      this.smoothQuat.copy(bodyQuat);
+      this.meshInitialized = true;
+    } else {
+      // 指数平滑：dt 越大跟随越紧；位置与朝向都滤掉求解器的高频抖动
+      const posT = 1 - Math.exp(-22 * dt);
+      const rotT = 1 - Math.exp(-18 * dt);
+      this.smoothPos.lerp(bodyPos, posT);
+      this.smoothQuat.slerp(bodyQuat, rotT);
+    }
+    this.mesh.position.copy(this.smoothPos);
+    this.mesh.quaternion.copy(this.smoothQuat);
 
     const spin = (this.speed / GAME_CONFIG.vehicle.wheelRadius) * dt;
     for (const spinner of this.wheelSpinners) spinner.rotation.x += spin;
-    const steer = this.input.steer;
-    this.wheelPivots[0].rotation.y = steer * 0.38;
-    this.wheelPivots[1].rotation.y = steer * 0.38;
+    // 车轮转向同样平滑，避免方向盘抖动
+    const steerAngle = this.lastSteer * 0.38;
+    this.wheelPivots[0].rotation.y = steerAngle;
+    this.wheelPivots[1].rotation.y = steerAngle;
   }
 
   /** 回到指定起跑点 */
@@ -211,5 +282,16 @@ export class Vehicle {
     this.body.velocity.setZero();
     this.body.angularVelocity.setZero();
     this.clearInput();
+    this.nitroCharges = 0;
+    this.nitroTime = 0;
+    this.boostTime = 0;
+    this.lastSteer = 0;
+    this.nitroLatch = false;
+    // 重置渲染平滑状态，避免重开后网格从上一局位置插值飞过来
+    this.smoothPos.set(position.x, position.y, position.z);
+    this.smoothQuat.setFromEuler(new THREE.Euler(0, yaw, 0));
+    this.meshInitialized = true;
+    this.mesh.position.copy(this.smoothPos);
+    this.mesh.quaternion.copy(this.smoothQuat);
   }
 }

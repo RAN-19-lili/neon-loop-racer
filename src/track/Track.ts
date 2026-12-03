@@ -122,17 +122,8 @@ export class Track {
       const point = sample.point;
       this.checkpoints.push(point.clone());
 
-      const gate = new THREE.Group();
-      gate.position.set(point.x, 0, point.z);
-      gate.rotation.y = Math.atan2(-sample.tangent.x, -sample.tangent.z);
-
-      // 门架视觉用 Kenney overhead 模型，与 Sample.png 的赛道门架风格统一。
-      // 坐标判定仍用 checkpoints[]，车辆驾驶/圈数逻辑完全不变。
-      const arch = AssetLoader.get('overhead');
-      const archSize = AssetLoader.size('overhead');
-      arch.scale.set((this.halfWidth * 2.2) / archSize.x, 1, 1);
-      gate.add(arch);
-      this.group.add(gate);
+      // 用户反馈：赛道中间横穿的浅色细杆（overhead 门架被压成横杆）与赛道错位、观感突兀。
+      // 移除门架视觉，仅保留 checkpoints[] 坐标判定——车辆驾驶/圈数逻辑完全不变。
     }
   }
 
@@ -148,6 +139,23 @@ export class Track {
   /** 赛道总弧长（米），AI 用它把速度换算成每秒推进的 t 增量 */
   get length(): number {
     return this.curve.getLength();
+  }
+
+  /**
+   * 起跑线后方的发车格位置：t 为负数表示沿赛道反方向退 backMeters 米。
+   * 玩家在 t=0 的起跑线，AI 排在 t<0（即尚未过线），避免"AI 站在起点前方"的问题。
+   */
+  getGridBehindStart(backMeters: number, laneOffset: number): THREE.Vector3 {
+    const t = -backMeters / this.length;
+    const { point, tangent } = this.getPointAt(t);
+    const side = new THREE.Vector3().crossVectors(tangent, UP).normalize();
+    return point.clone().addScaledVector(side, laneOffset).setY(GAME_CONFIG.vehicle.rideHeight);
+  }
+
+  /** 起跑线后方的朝向（与赛道切线一致） */
+  getGridYawBehindStart(backMeters: number): number {
+    const { tangent } = this.getPointAt(-backMeters / this.length);
+    return Math.atan2(-tangent.x, -tangent.z);
   }
 
   /** 按归一化弧长 t 取赛道上的位置与朝向，供 AI 沿中心线巡道 */

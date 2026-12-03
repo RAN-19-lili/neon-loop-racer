@@ -27,10 +27,9 @@ export class Scenery {
   private readonly track: Track;
   private readonly center = new THREE.Vector3(); // 赛道围合中心（内场锚点）
   private groundUniforms = {
-    // ShaderMaterial 不走光照、直接输出线性色，再经 ACES tone mapping 会明显压暗，
-    // 因此这里取值要比目标视觉色亮不少，才能呈现 Sample.png 的深墨绿地台。
-    uBaseColor: { value: new THREE.Color(0x3f5c5c) },
-    uDotColor: { value: new THREE.Color(0x6f9a94) },
+    // 白天草地：明亮的青绿底 + 略浅的点阵，经 ACES 后呈现清爽的赛场地台
+    uBaseColor: { value: new THREE.Color(0x6f9e78) },
+    uDotColor: { value: new THREE.Color(0x9cc4a5) },
     uSpacing: { value: 2.6 },
     uDotRadius: { value: 0.16 },
   };
@@ -268,17 +267,17 @@ export class Scenery {
     gate.position.set(point.x, 0, point.z);
     gate.rotation.y = yaw;
     const neonMat = new THREE.MeshStandardMaterial({
-      color: 0x00e5ff,
-      emissive: 0x00e5ff,
-      emissiveIntensity: 2.2,
-      roughness: 0.3,
-      metalness: 0.2,
+      color: 0x00b8d4,
+      emissive: 0x00b8d4,
+      emissiveIntensity: 0.9,
+      roughness: 0.35,
+      metalness: 0.25,
     });
     const goldMat = new THREE.MeshStandardMaterial({
-      color: 0xffd166,
-      emissive: 0xffb429,
-      emissiveIntensity: 1.8,
-      roughness: 0.4,
+      color: 0xffb429,
+      emissive: 0xff8c00,
+      emissiveIntensity: 0.7,
+      roughness: 0.45,
     });
     const halfW = GAME_CONFIG.track.width / 2 + 0.8;
     const poleH = 7.5;
@@ -290,12 +289,12 @@ export class Scenery {
     const beam = new THREE.Mesh(new THREE.BoxGeometry(halfW * 2 + 0.5, 0.9, 0.6), goldMat);
     beam.position.y = poleH;
     gate.add(beam);
-    // 横幅下方的发光地面带，强化"门"的存在感
+    // 横幅下方的发光地面带：白天改为不刺眼的青色描边，紧贴起跑线（与赛道完全对齐）
     const strip = new THREE.Mesh(
-      new THREE.BoxGeometry(GAME_CONFIG.track.width, 0.04, 0.6),
+      new THREE.BoxGeometry(GAME_CONFIG.track.width, 0.03, 0.35),
       neonMat,
     );
-    strip.position.y = 0.05;
+    strip.position.set(0, 0.045, 0);
     gate.add(strip);
     this.group.add(gate);
   }

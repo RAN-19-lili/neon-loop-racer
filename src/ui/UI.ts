@@ -1,14 +1,20 @@
 import './ui.css';
 import { MiniMap, type MapCar } from './MiniMap';
+import { DIFFICULTIES, type AiDifficulty } from '../config/game';
 
 export interface HudData {
   speedKmh: number;
   lap: number;
   totalLaps: number;
   time: number;
+  lapTime: number;
   bestLap: number | null;
   rank: number;
   totalRacers: number;
+  gear: number;
+  nitroCharges: number;
+  nitroActive: boolean;
+  boosting: boolean;
 }
 
 export interface ResultData {
@@ -26,52 +32,112 @@ export function formatTime(seconds: number): string {
   return `${String(minutes).padStart(2, '0')}:${rest.toFixed(2).padStart(5, '0')}`;
 }
 
-/** 纯 DOM 实现的菜单 / 倒计时 / HUD / 结算界面 */
+/**
+ * 纯 DOM 实现的菜单 / 倒计时 / HUD / 暂停 / 设置 / 结算界面。
+ * HUD 布局参考 LibreCorsa 的底部信息栏（档位 + 速度 + 圈数 + 名次 + 计时），
+ * 但代码为本项目独立实现，不引入其任何素材或依赖。
+ */
 export class UI {
   onStart?: () => void;
   onRestart?: () => void;
   onMenu?: () => void;
+  onResume?: () => void;
+  onQuit?: () => void;
+  onDifficultyChange?: (difficulty: AiDifficulty) => void;
+  onQualityChange?: (high: boolean) => void;
 
   private readonly menu: HTMLElement;
   private readonly countdown: HTMLElement;
   private readonly lapFlash: HTMLElement;
   private readonly hud: HTMLElement;
   private readonly result: HTMLElement;
+  private readonly pause: HTMLElement;
+  private readonly settings: HTMLElement;
   private readonly toast: HTMLElement;
   private readonly menuBest: HTMLElement;
   private readonly rank: HTMLElement;
   private readonly speed: HTMLElement;
   private readonly lap: HTMLElement;
   private readonly time: HTMLElement;
+  private readonly lapTime: HTMLElement;
   private readonly best: HTMLElement;
+  private readonly gear: HTMLElement;
+  private readonly nitroBar: HTMLElement;
+  private readonly nitroText: HTMLElement;
+  private readonly status: HTMLElement;
   private readonly resultBody: HTMLElement;
   private readonly minimap: HTMLElement;
   private readonly miniMap: MiniMap;
+  private readonly difficultyButtons: HTMLElement[] = [];
   private toastTimer = 0;
   private lapFlashTimer = 0;
+  private difficulty: AiDifficulty = 'normal';
 
   constructor(root: HTMLElement) {
     root.innerHTML = `
       <div class="panel" id="menu">
         <h1>NEON LOOP RACER</h1>
         <p>低模环岛竞速 · 与 4 名 AI 对手争夺名次 · 完成 3 圈冲线</p>
-        <p class="hint">WASD / 方向键 驾驶　空格 手刹漂移　R 回正</p>
+        <div class="difficulty-select">
+          <div class="difficulty-title">选择 AI 难度</div>
+          <div class="difficulty-row" id="difficultyRow"></div>
+          <p class="difficulty-desc" id="difficultyDesc"></p>
+        </div>
+        <p class="hint">WASD / 方向键 驾驶　Shift 手刹漂移　空格 氮气加速　R 回正　ESC 暂停</p>
         <p class="best" id="menuBest"></p>
         <button id="startBtn">开始比赛</button>
       </div>
       <div class="countdown" id="countdown"></div>
       <div class="lap-flash" id="lapFlash"></div>
-      <div class="hud" id="hud">
-        <div class="hud-item">名次<b id="hudRank">1 / 5</b></div>
-        <div class="hud-item">速度<b id="hudSpeed">0 km/h</b></div>
-        <div class="hud-item">圈数<b id="hudLap">1 / 3</b></div>
-        <div class="hud-item">用时<b id="hudTime">00:00.00</b></div>
-        <div class="hud-item">最快圈<b id="hudBest">--:--.--</b></div>
+      <div class="hud-bottom" id="hud">
+        <div class="hud-left">
+          <div class="hud-card"><span class="label">圈数 LAP</span><b id="hudLap">1 / 3</b></div>
+          <div class="hud-card"><span class="label">本圈 TIME</span><b id="hudLapTime">00:00.00</b></div>
+          <div class="hud-card"><span class="label">总计 RACE</span><b id="hudTime">00:00.00</b></div>
+          <div class="hud-card"><span class="label">最快 BEST</span><b id="hudBest">--:--.--</b></div>
+        </div>
+        <div class="hud-center">
+          <div class="gear-box"><span class="gear-label">GEAR</span><b id="hudGear">N</b></div>
+          <div class="speed-box"><b id="hudSpeed">0</b><span class="speed-unit">km/h</span></div>
+          <div class="nitro-box">
+            <span class="nitro-label">N₂O 氮气 [空格]</span>
+            <div class="nitro-bar"><i id="nitroBar"></i></div>
+            <span class="nitro-count" id="nitroText">0 / 3</span>
+          </div>
+          <div class="status-line" id="hudStatus">准备就绪</div>
+        </div>
+        <div class="hud-right">
+          <div class="rank-card"><span class="label">名次 POS</span><b id="hudRank">1 / 5</b></div>
+          <div class="hud-mini" id="hudMiniSlot"></div>
+        </div>
       </div>
       <div class="minimap" id="minimap">
         <canvas id="minimapCanvas" width="260" height="200"></canvas>
       </div>
       <div class="toast" id="toast"></div>
+      <div class="panel hidden" id="pause">
+        <h2>游戏暂停</h2>
+        <button id="resumeBtn">继续游戏</button>
+        <button class="secondary" id="settingsBtn">设置</button>
+        <button class="secondary" id="pauseMenuBtn">返回主菜单</button>
+        <button class="secondary" id="quitBtn">退出游戏</button>
+        <p class="hint">按 ESC 继续游戏</p>
+      </div>
+      <div class="panel hidden" id="settings">
+        <h2>设置</h2>
+        <div class="setting-row">
+          <span>AI 难度</span>
+          <div class="difficulty-row small" id="settingsDifficultyRow"></div>
+        </div>
+        <div class="setting-row">
+          <span>画质</span>
+          <div class="setting-buttons">
+            <button class="quality-btn" data-quality="high">高</button>
+            <button class="quality-btn" data-quality="low">流畅</button>
+          </div>
+        </div>
+        <button id="settingsBackBtn">返回</button>
+      </div>
       <div class="panel hidden" id="result">
         <h2>冲线完成</h2>
         <p id="resultBody"></p>
@@ -85,20 +151,69 @@ export class UI {
     this.lapFlash = this.el('lapFlash');
     this.hud = this.el('hud');
     this.result = this.el('result');
+    this.pause = this.el('pause');
+    this.settings = this.el('settings');
     this.toast = this.el('toast');
     this.menuBest = this.el('menuBest');
     this.rank = this.el('hudRank');
     this.speed = this.el('hudSpeed');
     this.lap = this.el('hudLap');
     this.time = this.el('hudTime');
+    this.lapTime = this.el('hudLapTime');
     this.best = this.el('hudBest');
+    this.gear = this.el('hudGear');
+    this.nitroBar = this.el('nitroBar');
+    this.nitroText = this.el('nitroText');
+    this.status = this.el('hudStatus');
     this.resultBody = this.el('resultBody');
     this.minimap = this.el('minimap');
     this.miniMap = new MiniMap(this.el('minimapCanvas') as HTMLCanvasElement);
 
+    // 难度按钮：主菜单 + 设置面板各一组，共享状态
+    this.buildDifficultyButtons('difficultyRow');
+    this.buildDifficultyButtons('settingsDifficultyRow');
+
     this.el('startBtn').addEventListener('click', () => this.onStart?.());
     this.el('restartBtn').addEventListener('click', () => this.onRestart?.());
     this.el('menuBtn').addEventListener('click', () => this.onMenu?.());
+    this.el('resumeBtn').addEventListener('click', () => this.onResume?.());
+    this.el('settingsBtn').addEventListener('click', () => this.showSettings());
+    this.el('pauseMenuBtn').addEventListener('click', () => this.onMenu?.());
+    this.el('quitBtn').addEventListener('click', () => this.onQuit?.());
+    this.el('settingsBackBtn').addEventListener('click', () => this.showPause());
+    root.querySelectorAll<HTMLButtonElement>('.quality-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const high = btn.dataset.quality === 'high';
+        this.onQualityChange?.(high);
+        this.toast.classList.toggle('show', false);
+      });
+    });
+    this.setDifficulty(this.difficulty);
+  }
+
+  private buildDifficultyButtons(rowId: string): void {
+    const row = this.el(rowId);
+    (Object.keys(DIFFICULTIES) as AiDifficulty[]).forEach((key) => {
+      const btn = document.createElement('button');
+      btn.className = 'difficulty-btn';
+      btn.textContent = DIFFICULTIES[key].label;
+      btn.dataset.difficulty = key;
+      btn.addEventListener('click', () => {
+        this.setDifficulty(key);
+        this.onDifficultyChange?.(key);
+      });
+      row.appendChild(btn);
+      this.difficultyButtons.push(btn);
+    });
+  }
+
+  /** 同步难度选中态（两组按钮按 data-difficulty 一起更新） */
+  setDifficulty(difficulty: AiDifficulty): void {
+    this.difficulty = difficulty;
+    this.difficultyButtons.forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.difficulty === difficulty);
+    });
+    this.el('difficultyDesc').textContent = DIFFICULTIES[difficulty].desc;
   }
 
   private el(id: string): HTMLElement {
@@ -107,10 +222,12 @@ export class UI {
     return node;
   }
 
-  /** 隐藏所有面板（俯视观察模式用，仅查看场景，不影响玩法） */
+  /** 隐藏所有面板（俯视观察模式用） */
   hideAll(): void {
     this.menu.classList.add('hidden');
     this.result.classList.add('hidden');
+    this.pause.classList.add('hidden');
+    this.settings.classList.add('hidden');
     this.hud.style.display = 'none';
     this.minimap.style.display = 'none';
     this.countdown.style.display = 'none';
@@ -120,6 +237,8 @@ export class UI {
   showMenu(bestLap: number | null): void {
     this.menu.classList.remove('hidden');
     this.result.classList.add('hidden');
+    this.pause.classList.add('hidden');
+    this.settings.classList.add('hidden');
     this.hud.style.display = 'none';
     this.minimap.style.display = 'none';
     this.countdown.style.display = 'none';
@@ -136,11 +255,9 @@ export class UI {
     this.countdown.style.display = 'none';
   }
 
-  /** 每次经过起点闪出「第 N 圈」大字提示，字号与位置与倒计时错开 */
   showLapFlash(lap: number): void {
     this.lapFlash.textContent = `第 ${lap} 圈`;
     this.lapFlash.classList.remove('show');
-    // 强制重排，保证连续过线时动画能重新播放
     void this.lapFlash.offsetWidth;
     this.lapFlash.classList.add('show');
     window.clearTimeout(this.lapFlashTimer);
@@ -150,26 +267,59 @@ export class UI {
   showHud(): void {
     this.menu.classList.add('hidden');
     this.result.classList.add('hidden');
+    this.pause.classList.add('hidden');
+    this.settings.classList.add('hidden');
     this.hud.style.display = 'flex';
     this.minimap.style.display = 'block';
   }
 
   updateHud(data: HudData): void {
     this.rank.textContent = `${data.rank} / ${data.totalRacers}`;
-    this.speed.textContent = `${Math.round(data.speedKmh)} km/h`;
+    this.speed.textContent = String(Math.round(data.speedKmh));
     this.lap.textContent = `${Math.min(data.lap, data.totalLaps)} / ${data.totalLaps}`;
     this.time.textContent = formatTime(data.time);
+    this.lapTime.textContent = formatTime(data.lapTime);
     this.best.textContent = data.bestLap ? formatTime(data.bestLap) : '--:--.--';
+    // 档位：按速度近似换挡（参考 LibreCorsa 的档位表）
+    const kmh = data.speedKmh;
+    this.gear.textContent = kmh < 3 ? 'N' : String(Math.min(6, Math.floor(kmh / 32) + 1));
+    const ratio = Math.min(1, data.nitroCharges / 3);
+    this.nitroBar.style.width = `${ratio * 100}%`;
+    this.nitroText.textContent = `${data.nitroCharges} / 3`;
+    this.nitroBar.classList.toggle('active', data.nitroActive);
+    this.status.textContent = data.nitroActive ? '氮气加速中！'
+      : data.boosting ? '加速带提速！' : '正常行驶';
+    this.status.classList.toggle('boost', data.nitroActive || data.boosting);
   }
 
-  /** 每帧刷新路线图：传入所有赛车的世界坐标与朝向 */
   updateMiniMap(cars: MapCar[], lap: number, totalLaps: number): void {
     this.miniMap.render(cars, lap, totalLaps);
+  }
+
+  showPause(): void {
+    this.pause.classList.remove('hidden');
+    this.settings.classList.add('hidden');
+  }
+
+  showSettings(): void {
+    this.pause.classList.add('hidden');
+    this.settings.classList.remove('hidden');
+  }
+
+  hidePause(): void {
+    this.pause.classList.add('hidden');
+    this.settings.classList.add('hidden');
+  }
+
+  isPauseVisible(): boolean {
+    return !this.pause.classList.contains('hidden') || !this.settings.classList.contains('hidden');
   }
 
   showResult(data: ResultData): void {
     this.hud.style.display = 'none';
     this.minimap.style.display = 'none';
+    this.pause.classList.add('hidden');
+    this.settings.classList.add('hidden');
     this.result.classList.remove('hidden');
     this.resultBody.innerHTML = `
       <strong>名次：第 ${data.rank} 名 / ${data.totalRacers} 人</strong><br>
