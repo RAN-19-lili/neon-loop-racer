@@ -153,7 +153,7 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, () => {
-  console.log(`[排行榜后端] http://127.0.0.1:${PORT}`);
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`[排行榜后端] http://0.0.0.0:${PORT}`);
   console.log(`[数据库] ${DB_PATH}`);
 });
