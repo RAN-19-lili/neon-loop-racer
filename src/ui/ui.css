@@ -35,6 +35,8 @@ body {
   top: 50%;
   transform: translate(-50%, -50%);
   min-width: 400px;
+  max-height: 94vh;
+  overflow-y: auto;
   padding: 32px 40px;
   text-align: center;
   background: rgba(10, 24, 40, 0.92);
@@ -436,4 +438,108 @@ button.secondary:hover {
 
 .hidden {
   display: none !important;
+}
+
+/* ===== 排行榜（数据存储加分项） ===== */
+.player-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin: 10px 0 6px;
+}
+
+.player-row label {
+  font-size: 13px;
+  color: #8fb8d8;
+  white-space: nowrap;
+}
+
+.player-row input {
+  width: 200px;
+  padding: 7px 10px;
+  font-size: 13px;
+  color: #e8f4ff;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(0, 200, 230, 0.4);
+  border-radius: 6px;
+  outline: none;
+}
+
+.player-row input:focus {
+  border-color: #00e5ff;
+  box-shadow: 0 0 10px rgba(0, 229, 255, 0.3);
+}
+
+.leaderboard {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(0, 200, 230, 0.25);
+  text-align: left;
+}
+
+.lb-title {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  color: #ffd166;
+  margin-bottom: 8px;
+}
+
+.lb-title span {
+  font-size: 11px;
+  font-weight: 400;
+  color: #7f9bb5;
+}
+
+.lb-head,
+.lb-row {
+  display: grid;
+  grid-template-columns: 38px 1fr 92px 92px;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+
+.lb-head {
+  color: #7f9bb5;
+  border-bottom: 1px solid rgba(0, 200, 230, 0.2);
+}
+
+.lb-list {
+  max-height: 168px;
+  overflow-y: auto;
+}
+
+.lb-row {
+  color: #cfe4f5;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.lb-row.top {
+  background: rgba(255, 209, 102, 0.1);
+}
+
+.lb-rank {
+  color: #ffd166;
+  font-weight: 700;
+}
+
+.lb-player small {
+  margin-left: 6px;
+  color: #7f9bb5;
+  font-size: 10px;
+}
+
+.lb-time,
+.lb-lap {
+  font-variant-numeric: tabular-nums;
+}
+
+.lb-empty {
+  padding: 14px 8px;
+  font-size: 12px;
+  color: #7f9bb5;
+  text-align: center;
 }

@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "server": "node server/index.mjs",
+    "dev:full": "node server/index.mjs & vite"
   },
   "dependencies": {
     "cannon-es": "^0.20.0",

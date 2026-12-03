@@ -1,6 +1,7 @@
 import './ui.css';
 import { MiniMap, type MapCar } from './MiniMap';
 import { DIFFICULTIES, type AiDifficulty } from '../config/game';
+import type { ScoreEntry } from '../net/Leaderboard';
 
 export interface HudData {
   speedKmh: number;
@@ -68,6 +69,9 @@ export class UI {
   private readonly resultBody: HTMLElement;
   private readonly minimap: HTMLElement;
   private readonly miniMap: MiniMap;
+  private readonly playerName: HTMLInputElement;
+  private readonly lbList: HTMLElement;
+  private readonly lbStatus: HTMLElement;
   private readonly difficultyButtons: HTMLElement[] = [];
   private toastTimer = 0;
   private lapFlashTimer = 0;
@@ -85,7 +89,16 @@ export class UI {
         </div>
         <p class="hint">WASD / 方向键 驾驶　Shift 手刹漂移　空格 氮气加速　R 回正　ESC 暂停</p>
         <p class="best" id="menuBest"></p>
+        <div class="player-row">
+          <label for="playerName">车手昵称</label>
+          <input id="playerName" maxlength="12" placeholder="输入昵称（用于排行榜）" />
+        </div>
         <button id="startBtn">开始比赛</button>
+        <div class="leaderboard" id="leaderboard">
+          <div class="lb-title">🏆 全球排行榜 <span id="lbStatus"></span></div>
+          <div class="lb-head"><span>名次</span><span>车手</span><span>总用时</span><span>最快圈</span></div>
+          <div class="lb-list" id="lbList"><div class="lb-empty">加载中…</div></div>
+        </div>
       </div>
       <div class="countdown" id="countdown"></div>
       <div class="lap-flash" id="lapFlash"></div>
@@ -168,6 +181,9 @@ export class UI {
     this.resultBody = this.el('resultBody');
     this.minimap = this.el('minimap');
     this.miniMap = new MiniMap(this.el('minimapCanvas') as HTMLCanvasElement);
+    this.playerName = this.el('playerName') as HTMLInputElement;
+    this.lbList = this.el('lbList');
+    this.lbStatus = this.el('lbStatus');
 
     // 难度按钮：主菜单 + 设置面板各一组，共享状态
     this.buildDifficultyButtons('difficultyRow');
@@ -244,6 +260,39 @@ export class UI {
     this.countdown.style.display = 'none';
     this.lapFlash.classList.remove('show');
     this.menuBest.textContent = bestLap ? `本地最快圈：${formatTime(bestLap)}` : '暂无本地记录';
+  }
+
+  /** 当前输入的车手昵称（空则用默认值） */
+  getPlayerName(): string {
+    return this.playerName.value.trim() || '无名车手';
+  }
+
+  /** 渲染排行榜；entries 为空表示后端不可用 */
+  renderLeaderboard(entries: ScoreEntry[], online: boolean): void {
+    this.lbStatus.textContent = online ? '' : '（离线）';
+    if (!online) {
+      this.lbList.innerHTML = '<div class="lb-empty">排行榜后端未启动，本地游戏不受影响</div>';
+      return;
+    }
+    if (entries.length === 0) {
+      this.lbList.innerHTML = '<div class="lb-empty">暂无成绩，快去跑第一局！</div>';
+      return;
+    }
+    const diffLabel: Record<string, string> = { rookie: '新手', normal: '入门', pro: '职业' };
+    this.lbList.innerHTML = entries.map((e) => `
+      <div class="lb-row${e.rank === 1 ? ' top' : ''}">
+        <span class="lb-rank">${e.rank}</span>
+        <span class="lb-player">${this.escapeHtml(e.player)}<small>${diffLabel[e.difficulty] || e.difficulty}</small></span>
+        <span class="lb-time">${formatTime(e.totalMs / 1000)}</span>
+        <span class="lb-lap">${formatTime(e.bestLapMs / 1000)}</span>
+      </div>
+    `).join('');
+  }
+
+  private escapeHtml(s: string): string {
+    return s.replace(/[&<>"']/g, (c) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    }[c] || c));
   }
 
   showCountdown(text: string): void {

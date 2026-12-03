@@ -9,6 +9,7 @@ import { Vehicle, type DriveInput } from '../vehicle/Vehicle';
 import { RivalField } from '../ai/Rival';
 import { formatTime, UI } from '../ui/UI';
 import type { MapCar } from '../ui/MiniMap';
+import { fetchLeaderboard, submitScore } from '../net/Leaderboard';
 
 type GameState = 'menu' | 'countdown' | 'racing' | 'paused' | 'finished';
 
@@ -102,8 +103,16 @@ export class Game {
       this.ui.hideAll();
     } else {
       this.ui.showMenu(this.bestLap);
+      this.refreshLeaderboard();
     }
     this.bindKeys();
+  }
+
+  /** 异步拉取排行榜并渲染；后端不可用时 UI 显示离线提示，不影响游戏 */
+  private refreshLeaderboard(): void {
+    void fetchLeaderboard(10).then((items) => {
+      this.ui.renderLeaderboard(items ?? [], items !== null);
+    });
   }
 
   start(): void {
@@ -307,13 +316,26 @@ export class Game {
   private finish(): void {
     this.state = 'finished';
     this.vehicle.stop();
+    const rank = this.calculateRank();
+    const totalRacers = GAME_CONFIG.ai.count + 1;
     this.ui.showResult({
       totalTime: this.raceTime,
       bestLap: this.bestLap,
       totalLaps: GAME_CONFIG.totalLaps,
-      rank: this.calculateRank(),
-      totalRacers: GAME_CONFIG.ai.count + 1,
+      rank,
+      totalRacers,
     });
+    // 冲线后提交成绩到后端排行榜（异步、失败静默，不影响结算展示）
+    if (this.raceTime > 0 && this.bestLap) {
+      void submitScore({
+        player: this.ui.getPlayerName(),
+        totalMs: Math.round(this.raceTime * 1000),
+        bestLapMs: Math.round(this.bestLap * 1000),
+        rank,
+        totalRacers,
+        difficulty: runtimeConfig.difficulty,
+      });
+    }
   }
 
   private startRace(): void {
@@ -328,6 +350,7 @@ export class Game {
     this.state = 'menu';
     this.resetRace();
     this.ui.showMenu(this.bestLap);
+    this.refreshLeaderboard();
   }
 
   /** ESC 暂停：冻结物理与 AI，显示暂停菜单 */
