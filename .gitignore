@@ -10,7 +10,10 @@ dist/
 # 用户上传的原始素材包：GLB 已拷到 public/models，原始包不进仓库
 saichemoxing/
 
-# 排行榜数据库：运行时生成，不进仓库
+# 排行榜 / 联机房间数据库：运行时生成，不进仓库
 server/data/*.sqlite
 server/data/*.sqlite-*
 !server/data/.gitkeep
+server-mp/data/*.sqlite
+server-mp/data/*.sqlite-*
+!server-mp/data/.gitkeep
