@@ -10,6 +10,8 @@ import { RivalField } from '../ai/Rival';
 import { formatTime, UI } from '../ui/UI';
 import type { MapCar } from '../ui/MiniMap';
 import { fetchLeaderboard, submitScore } from '../net/Leaderboard';
+import { Multiplayer } from '../net/Multiplayer';
+import { RemoteCars } from '../net/RemoteCars';
 
 type GameState = 'menu' | 'countdown' | 'racing' | 'paused' | 'finished';
 
@@ -26,6 +28,8 @@ export class Game {
   private readonly vehicle: Vehicle;
   private readonly rivals: RivalField;
   private readonly ui: UI;
+  private readonly multiplayer = new Multiplayer();
+  private readonly remoteCars: RemoteCars;
 
   private readonly spectator = new URLSearchParams(window.location.search).get('view') === 'top';
 
@@ -82,6 +86,27 @@ export class Game {
     this.rig.update(this.vehicle.mesh, 1, 0);
 
     this.ui = new UI(uiRoot);
+    this.remoteCars = new RemoteCars(this.core.scene);
+
+    // 联机回调：连接状态与房间成员变化都反映到菜单 UI
+    this.multiplayer.onStateChange = (state, msg) => {
+      const labels = {
+        offline: msg || '联机离线（单机模式）',
+        connecting: '连接中…',
+        connected: '已连接',
+        error: msg || '连接失败',
+      };
+      this.ui.setMultiplayerStatus(labels[state], state);
+    };
+    this.multiplayer.onPeersChanged = () => {
+      if (this.multiplayer.connected && this.multiplayer.room) {
+        this.ui.showRoom(this.multiplayer.room, this.multiplayer.peers.size);
+      }
+    };
+    this.ui.onCreateRoom = () => this.createRoom();
+    this.ui.onJoinRoom = (code) => this.joinRoom(code);
+    this.ui.onLeaveRoom = () => this.leaveRoom();
+
     this.ui.onStart = () => this.startRace();
     this.ui.onRestart = () => this.startRace();
     this.ui.onMenu = () => this.toMenu();
@@ -104,6 +129,8 @@ export class Game {
     } else {
       this.ui.showMenu(this.bestLap);
       this.refreshLeaderboard();
+      // 后台尝试连接联机后端；失败静默降级，不影响单机
+      this.multiplayer.connect();
     }
     this.bindKeys();
   }
@@ -196,16 +223,59 @@ export class Game {
         lapTime: this.raceTime - this.lapStartTime,
         bestLap: this.bestLap,
         rank: this.calculateRank(),
-        totalRacers: GAME_CONFIG.ai.count + 1,
+        totalRacers: this.totalRacers,
         gear: 0,
         nitroCharges: this.vehicle.nitroCharges,
         nitroActive: this.vehicle.nitroTime > 0,
         boosting: this.vehicle.boostTime > 0,
       });
+      this.updateMultiplayer(dt);
       this.updateMiniMap();
     }
 
     this.rig.update(this.vehicle.mesh, dt, this.vehicle.speed);
+  }
+
+  /** 联机同步：上报自身状态 + 平滑远程车 + 渲染远程车 */
+  private updateMultiplayer(dt: number): void {
+    this.multiplayer.update(dt, {
+      x: this.vehicle.mesh.position.x,
+      z: this.vehicle.mesh.position.z,
+      yaw: this.vehicle.mesh.rotation.y,
+      speed: this.vehicle.speed,
+      // 与本地名次使用同一套全局进度定义，保证跨端名次可比
+      progress: this.playerProgress,
+      lap: this.lap,
+      nitro: this.vehicle.nitroCharges,
+    });
+    this.remoteCars.sync(this.multiplayer.peers);
+  }
+
+  // ---------- 联机房间操作 ----------
+  private createRoom(): void {
+    const code = Multiplayer.generateRoom();
+    this.multiplayer.connect();
+    this.multiplayer.join(code, this.ui.getPlayerName(), 0xff2d95);
+    this.ui.setRoomCode(code);
+    this.ui.showToast(`房间已创建：${code}`);
+  }
+
+  private joinRoom(code: string): void {
+    const clean = String(code).trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (clean.length !== 4) {
+      this.ui.showToast('请输入 4 位房间码');
+      return;
+    }
+    this.multiplayer.connect();
+    this.multiplayer.join(clean, this.ui.getPlayerName(), 0x4cc9f0);
+    this.ui.showToast(`正在加入房间 ${clean}…`);
+  }
+
+  private leaveRoom(): void {
+    this.multiplayer.leave();
+    this.remoteCars.clear();
+    this.ui.hideRoom('已退出房间');
+    this.ui.showToast('已退出联机房间');
   }
 
   private updateMiniMap(): void {
@@ -215,6 +285,12 @@ export class Game {
       yaw: rival.mesh.rotation.y,
       color: `#${rival.color.toString(16).padStart(6, '0')}`,
     }));
+    for (const peer of this.multiplayer.peers.values()) {
+      cars.push({
+        x: peer.x, z: peer.z, yaw: peer.yaw,
+        color: `#${peer.color.toString(16).padStart(6, '0')}`,
+      });
+    }
     cars.push({
       x: this.vehicle.mesh.position.x,
       z: this.vehicle.mesh.position.z,
@@ -230,11 +306,20 @@ export class Game {
     return (this.lap - 1) + this.track.getProgress(this.vehicle.mesh.position);
   }
 
-  /** 名次：所有车全局进度降序，找玩家位置 */
+  /** 名次：AI + 联机玩家 + 自己，按全局进度降序 */
   private calculateRank(): number {
-    const all = [this.playerProgress, ...this.rivals.rivals.map((r) => r.progress)];
+    const all = [
+      this.playerProgress,
+      ...this.rivals.rivals.map((r) => r.progress),
+      ...[...this.multiplayer.peers.values()].map((p) => p.progress),
+    ];
     const sorted = [...all].sort((a, b) => b - a);
     return sorted.indexOf(this.playerProgress) + 1;
+  }
+
+  /** 当前同场总车数：AI + 联机玩家 + 自己 */
+  private get totalRacers(): number {
+    return GAME_CONFIG.ai.count + this.multiplayer.peers.size + 1;
   }
 
   private readInput(): DriveInput {
@@ -317,7 +402,7 @@ export class Game {
     this.state = 'finished';
     this.vehicle.stop();
     const rank = this.calculateRank();
-    const totalRacers = GAME_CONFIG.ai.count + 1;
+    const totalRacers = this.totalRacers;
     this.ui.showResult({
       totalTime: this.raceTime,
       bestLap: this.bestLap,
