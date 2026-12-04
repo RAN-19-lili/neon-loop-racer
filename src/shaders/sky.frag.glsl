@@ -53,6 +53,16 @@ float fbm(vec3 p) {
   return sum;
 }
 
+// 主云层密度：fbm 主体 + 高频细节（菜花状絮状边缘）
+float cloudDensity(vec3 p) {
+  return fbm(p) + valueNoise(p * 4.2) * 0.12;
+}
+
+// 廉价的薄云密度：两层值噪声，供高层云与自阴影采样，避免满屏多次 fbm
+float cloudLite(vec3 p) {
+  return valueNoise(p) * 0.62 + valueNoise(p * 2.35) * 0.28;
+}
+
 void main() {
   vec3 dir = normalize(vWorldDir);
   float up = dir.y; // -1（下）~ 1（天顶）
@@ -68,29 +78,41 @@ void main() {
   sky += uSunColor * rayleigh * smoothstep(-0.1, 0.7, up);
 
   // ---- Mie 前向散射：太阳周围光晕（白天更柔和） ----
-  float mieTight = pow(max(cosSun, 0.0), 180.0);
+  float mieTight = pow(max(cosSun, 0.0), 200.0);
   float mieWide = pow(max(cosSun, 0.0), 10.0);
-  sky += uSunColor * (mieTight * 1.2 + mieWide * 0.22);
+  sky += uSunColor * (mieTight * 1.1 + mieWide * 0.22);
 
   // ---- 太阳本体圆盘 ----
   float disk = smoothstep(0.9985, 0.9995, cosSun);
   sky += uSunColor * disk * 1.8;
 
-  // ---- 白云：fbm 噪声，沿风向缓慢平移，地平线以上显现 ----
-  // 用方向向量做球面映射，压缩 y 让云呈水平铺展
-  vec3 cloudP = vec3(dir.x * 2.6, dir.y * 5.5, dir.z * 2.6)
+  // ---- 云层：球面方向映射，压缩 y 让云水平铺展 ----
+  // 两层不同缩放与风速形成视差：低层厚而慢，高层薄而快
+  vec3 lowP = vec3(dir.x * 2.6, dir.y * 5.5, dir.z * 2.6)
     + vec3(uTime * 0.010, 0.0, uTime * 0.006);
-  float clouds = fbm(cloudP);
-  // 高频细节叠加：让云边缘出现菜花状絮状结构，而非平滑噪声团
-  float detail = valueNoise(cloudP * 4.2) * 0.12;
-  float cloudMask = smoothstep(0.50, 0.68, clouds + detail) * smoothstep(-0.02, 0.22, up);
-  // 云底偏灰、云顶与向阳面偏白，形成体积感
+  vec3 highP = vec3(dir.x * 1.5, dir.y * 3.2, dir.z * 1.5)
+    + vec3(uTime * 0.018, 0.0, uTime * 0.011) + 17.3;
+
+  float lowD = cloudDensity(lowP);
+  float highD = cloudLite(highP);
+  float lowMask = smoothstep(0.50, 0.68, lowD) * smoothstep(-0.02, 0.22, up);
+  float highMask = smoothstep(0.48, 0.62, highD) * smoothstep(0.05, 0.30, up) * 0.55;
+
+  // 体积自阴影：朝太阳方向再采一次密度，迎光面亮、背光面压暗
+  float lit = cloudLite(lowP + sun * 0.9);
+  float shadow = clamp(0.65 + (lowD - lit * 1.4) * 2.0, 0.45, 1.0);
+
+  // 云底偏灰、云顶与向阳面偏白
   float sunFacing = clamp(up * 1.6 + pow(max(cosSun, 0.0), 3.0) * 0.4, 0.0, 1.0);
-  vec3 cloudShade = mix(vec3(0.62, 0.70, 0.80), vec3(1.0, 0.99, 0.96), sunFacing);
-  // 银边：云层向阳侧边缘受阳光穿透，出现一圈明亮轮廓（forward scattering）
-  float silver = pow(max(cosSun, 0.0), 6.0) * smoothstep(0.55, 0.72, clouds + detail);
+  vec3 cloudShade = mix(vec3(0.58, 0.66, 0.77), vec3(1.0, 0.99, 0.96), sunFacing * shadow);
+  // 银边：云层向阳侧边缘受阳光穿透（forward scattering）
+  float silver = pow(max(cosSun, 0.0), 6.0) * smoothstep(0.55, 0.72, lowD);
   cloudShade += uSunColor * silver * 0.35;
-  sky = mix(sky, cloudShade, cloudMask * 0.85);
+  // 高层薄云：更淡、偏冷，叠在底层之上
+  vec3 highShade = mix(vec3(0.72, 0.78, 0.86), vec3(1.0), sunFacing) * 0.92;
+
+  sky = mix(sky, highShade, highMask);
+  sky = mix(sky, cloudShade, lowMask * 0.85);
 
   // ---- 地平线辉光带：贴地面一道浅色雾光，衔接场景雾 ----
   float horizon = exp(-pow(up * 11.0, 2.0));

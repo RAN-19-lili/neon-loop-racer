@@ -6,21 +6,58 @@ precision highp float;
 
 varying vec2 vWorldXZ;
 
-uniform vec3 uBaseColor;   // 底色：深墨绿
+uniform vec3 uBaseColor;   // 底色：白天青绿
 uniform vec3 uDotColor;    // 点阵颜色：略亮的青灰
 uniform float uSpacing;    // 点阵间距（米）
 uniform float uDotRadius;  // 圆点半径（米）
 
-void main() {
-  // 把世界坐标按间距切成网格单元，取单元内相对坐标 [-0.5, 0.5]
-  vec2 cell = fract(vWorldXZ / uSpacing) - 0.5;
-  // 到单元中心的距离（米）
-  float dist = length(cell) * uSpacing;
+// 2D 哈希与值噪声：给草地做程序化深浅变化，避免大片纯色
+float hash21(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
 
-  // smoothstep 做抗锯齿：圆点内部为 1，边缘平滑过渡，外部为 0
+float valueNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = hash21(i);
+  float b = hash21(i + vec2(1.0, 0.0));
+  float c = hash21(i + vec2(0.0, 1.0));
+  float d = hash21(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+float fbm(vec2 p) {
+  float sum = 0.0;
+  float amp = 0.5;
+  for (int i = 0; i < 4; i++) {
+    sum += amp * valueNoise(p);
+    p *= 2.03;
+    amp *= 0.5;
+  }
+  return sum;
+}
+
+void main() {
+  // 大尺度色块：草地自然的深浅块面（不是纯色平铺）
+  float patches = fbm(vWorldXZ * 0.012);
+  // 中尺度细碎颗粒：近看有草叶质感
+  float grain = valueNoise(vWorldXZ * 1.7);
+  vec3 base = uBaseColor * (0.86 + patches * 0.28);
+  base *= 0.94 + grain * 0.12;
+
+  // 点阵（原图形学考点）：fract 网格 + 距离场画圆 + smoothstep 抗锯齿
+  vec2 cell = fract(vWorldXZ / uSpacing) - 0.5;
+  float dist = length(cell) * uSpacing;
   float dot = 1.0 - smoothstep(uDotRadius - 0.12, uDotRadius + 0.12, dist);
 
-  // 混合底色与点色：点阵只占很小比例，形成 Sample.png 的细密网点质感
-  vec3 color = mix(uBaseColor, uDotColor, dot * 0.55);
+  // 距离衰减：远处点阵淡出，避免密集网格产生摩尔纹/闪烁
+  float viewDist = length(vWorldXZ - cameraPosition.xz);
+  float fade = 1.0 - smoothstep(90.0, 240.0, viewDist);
+
+  vec3 dotColor = uDotColor * (0.85 + patches * 0.30);
+  vec3 color = mix(base, dotColor, dot * 0.55 * fade);
   gl_FragColor = vec4(color, 1.0);
 }
