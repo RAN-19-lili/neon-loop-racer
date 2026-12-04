@@ -57,11 +57,23 @@ export const USED_MODELS = [
   'tent',
   'tentLong',
   'tentRoof',
-  // 玩家车模型（Kenney raceCarRed，替换程序化拼装车身）
+  // 玩家车模型：Kenney raceCarRed（原车，留作备份可切回）+ zuujis CC0 六辆赛车
   'raceCarRed',
+  'bluehour',
+  'broadside',
+  'longnote',
+  'quickstep',
+  'skipjack',
+  'windshift',
 ] as const;
 
 export type ModelName = (typeof USED_MODELS)[number];
+
+/**
+ * 玩家车型号：改这一个值即可换车，不满意改回 'raceCarRed' 即恢复原车。
+ * 六辆 zuujis 车均为 CC0，米单位、+Z 朝前、y=0 轮胎接地，已归一化到同一尺度。
+ */
+export const PLAYER_CAR: ModelName = 'bluehour';
 
 /** 组装成品车轮子的槽位（每组含轮胎/轮毂多个 primitive） */
 export interface CarWheel {
@@ -250,13 +262,17 @@ export class AssetLoader {
       mesh.castShadow = true;
       mesh.receiveShadow = true;
 
-      if (/wheel/i.test(nodeName)) {
+      // 轮子命名兼容两套：Kenney「frontLeft/backRight」与 zuujis「wheel_fl/wheel_rr」
+      const low = nodeName.toLowerCase();
+      const isWheel = /wheel/i.test(nodeName);
+      if (isWheel) {
         // 轮胎与轮毂统一换成黑色（轮胎更哑光、轮毂略带金属反光形成层次）
         const mat = mesh.material as THREE.MeshStandardMaterial;
-        mesh.material = mat.name === 'grey' ? blackRim : blackTire;
-        const key = nodeName.toLowerCase().includes('frontleft') ? 'frontLeft'
-          : nodeName.toLowerCase().includes('frontright') ? 'frontRight'
-          : nodeName.toLowerCase().includes('backleft') ? 'backLeft'
+        const rim = mat.name === 'grey' || mat.name === 'rim' || mat.name === 'chrome';
+        mesh.material = rim ? blackRim : blackTire;
+        const key = /frontleft|wheel_fl/.test(low) ? 'frontLeft'
+          : /frontright|wheel_fr/.test(low) ? 'frontRight'
+          : /backleft|wheel_rl/.test(low) ? 'backLeft'
           : 'backRight';
         (wheelParts[key] ??= { objects: [], center: new THREE.Vector3() }).objects.push(mesh);
       } else {
