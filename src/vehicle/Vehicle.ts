@@ -3,7 +3,7 @@ import * as CANNON from 'cannon-es';
 import { GAME_CONFIG } from '../config/game';
 import carPaintVertex from '../shaders/carPaint.vert.glsl?raw';
 import carPaintFragment from '../shaders/carPaint.frag.glsl?raw';
-import { AssetLoader } from '../core/AssetLoader';
+import { AssetLoader, PLAYER_CAR } from '../core/AssetLoader';
 
 export interface DriveInput {
   throttle: number; // 0 ~ 1
@@ -130,18 +130,20 @@ export class Vehicle {
       emissive: 1.2,
     });
 
-    // 车身：按 GLB 材质名把红漆/玻璃替换为自定义 shader，其余（黑件）保留原材质
-    const car = AssetLoader.getCar('raceCarRed');
+    // 车身：按 GLB 材质名把车漆/玻璃替换为自定义 shader，其余保留原材质。
+    // Kenney 原车漆材质名 'red'；zuujis 六辆为 'paint'，两者都套用 carPaint 考点。
+    const car = AssetLoader.getCar(PLAYER_CAR);
     for (const part of car.body) {
       const mat = part.material as THREE.MeshStandardMaterial;
-      if (mat.name === 'red') part.material = paint;
+      if (mat.name === 'red' || mat.name === 'paint') part.material = paint;
       else if (mat.name === 'glass') part.material = glass;
       this.mesh.add(part);
     }
 
-    // 车尾霓虹识别条（模型本身无尾翼，用细条保留玩家青色标识 + uEmissive 考点）
-    const strip = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.07, 0.12), neon);
-    strip.position.set(0, 0.32, 1.72);
+    // 车尾霓虹识别条：保留玩家青色标识 + uEmissive 考点，位置随车型微调
+    const isZuujis = PLAYER_CAR !== 'raceCarRed';
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(isZuujis ? 1.5 : 1.35, 0.07, 0.12), neon);
+    strip.position.set(0, isZuujis ? 0.55 : 0.32, isZuujis ? 1.8 : 1.72);
     this.mesh.add(strip);
 
     // 四个轮子：pivot 负责转向（前两轮），spinner 负责滚动。
