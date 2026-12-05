@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import vertexShader from '../shaders/ground.vert.glsl?raw';
 import fragmentShader from '../shaders/ground.frag.glsl?raw';
+import grassVertex from '../shaders/grass.vert.glsl?raw';
+import grassFragment from '../shaders/grass.frag.glsl?raw';
 import { GAME_CONFIG } from '../config/game';
 import { AssetLoader, type ModelName } from '../core/AssetLoader';
 import type { Track } from './Track';
@@ -34,10 +36,20 @@ export class Scenery {
     uDotRadius: { value: 0.16 },
   };
 
+  private grassUniforms = {
+    uTime: { value: 0 },
+    uWind: { value: 0.26 },
+    uRootColor: { value: new THREE.Color(0x2f6b32) },
+    uTipColor: { value: new THREE.Color(0x76b455) },
+    uFogColor: { value: new THREE.Color(0xbdd8e6) },
+    uFogDensity: { value: 0.0022 },
+  };
+
   constructor(track: Track) {
     this.track = track;
     this.computeCenter();
     this.buildGround();
+    this.buildGrass(); // 程序化草叶层（点阵地台之上）
     this.buildRoadSurface();
     this.buildSandRunoff();
     this.buildCurbs();
@@ -46,6 +58,11 @@ export class Scenery {
     this.buildOuterStands(); // 外圈：成排直看台
     this.buildRoadside(); // 树 + 灯柱 + 广告 + 旗帜
     // 用户要求移除横跨赛道的灰色拱门，已删除隧道拱门
+  }
+
+  /** 每帧推进草叶风动画时间（由 Track.update 调用，不碰 Game 玩法逻辑） */
+  update(dt: number): void {
+    this.grassUniforms.uTime.value += dt;
   }
 
   private get halfWidth(): number {
@@ -135,6 +152,74 @@ export class Scenery {
     ground.position.y = -0.08;
     ground.receiveShadow = true;
     this.group.add(ground);
+  }
+
+  /**
+   * 程序化草叶：借鉴 threejsdemos.com 草地 demo 的通用思路自行实现，
+   * 用 InstancedMesh 批量渲染，草叶沿赛道两侧与内场成片分布。
+   * 点阵地台底层保留（Q1 考点），草叶叠加其上增加真实感。
+   */
+  private buildGrass(): void {
+    const geometry = new THREE.PlaneGeometry(0.075, 0.75, 1, 4);
+    geometry.translate(0, 0.375, 0); // 底边落在 y=0
+
+    // 每株草：随机位置由实例矩阵给出；相位/振幅/色相作为实例属性
+    const spacing = 0.8;
+    const rows = 9;
+    const count = Math.floor(this.track.length / spacing) * rows * 2;
+    const phases = new Float32Array(count);
+    const amplitudes = new Float32Array(count);
+    const hues = new Float32Array(count);
+
+    const material = new THREE.ShaderMaterial({
+      vertexShader: grassVertex,
+      fragmentShader: grassFragment,
+      uniforms: this.grassUniforms,
+      side: THREE.DoubleSide,
+    });
+    const mesh = new THREE.InstancedMesh(geometry, material, count);
+    const dummy = new THREE.Object3D();
+    let i = 0;
+    const samples = Math.floor(this.track.length / spacing);
+
+    for (let s = 0; s < samples; s++) {
+      const t = s / samples;
+      const { point, tangent } = this.track.getPointAt(t);
+      const side = new THREE.Vector3().crossVectors(tangent, UP).normalize();
+      const toCenter = this.center.clone().sub(point).setY(0).normalize();
+      const sign = side.dot(toCenter) > 0 ? -1 : 1;
+      const outward = side.clone().multiplyScalar(sign);
+
+      for (const dir of [1, -1]) {
+        for (let r = 0; r < rows; r++) {
+          if (i >= count) break;
+          const seed = s * 37 + r * 11 + (dir > 0 ? 3 : 71);
+          const jitter = (this.random(seed) - 0.5) * spacing;
+          // 内侧贴沙地缓冲边缘起铺，外侧稍远，避免草叶长到赛道上
+          const offset = this.halfWidth + 5.2 + r * 1.02 + jitter;
+          const x = point.x + outward.x * offset * dir + tangent.x * jitter * 0.5;
+          const z = point.z + outward.z * offset * dir + tangent.z * jitter * 0.5;
+
+          dummy.position.set(x, -0.04, z);
+          dummy.rotation.set(0, this.random(seed + 9) * Math.PI * 2, 0);
+          const scale = 0.75 + this.random(seed + 5) * 0.7;
+          dummy.scale.set(1, scale, 1);
+          dummy.updateMatrix();
+          mesh.setMatrixAt(i, dummy.matrix);
+          phases[i] = this.random(seed + 13) * Math.PI * 2;
+          amplitudes[i] = 0.6 + this.random(seed + 17) * 0.8;
+          hues[i] = this.random(seed + 23);
+          i++;
+        }
+      }
+    }
+    mesh.count = i;
+    mesh.instanceMatrix.needsUpdate = true;
+    geometry.setAttribute('aPhase', new THREE.InstancedBufferAttribute(phases, 1));
+    geometry.setAttribute('aAmplitude', new THREE.InstancedBufferAttribute(amplitudes, 1));
+    geometry.setAttribute('aHue', new THREE.InstancedBufferAttribute(hues, 1));
+    mesh.frustumCulled = false;
+    this.group.add(mesh);
   }
 
   /**

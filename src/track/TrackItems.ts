@@ -44,22 +44,25 @@ export class TrackItems {
     const positions = [0.14, 0.28, 0.42, 0.56, 0.70, 0.84];
     for (const t of positions) {
       const { point, tangent } = this.track.getPointAt(t);
+      // 用 toneMapped:false 的自发光带，避免 ACES 把青色压成灰蓝补丁
       const mesh = new THREE.Mesh(
-        new THREE.BoxGeometry(GAME_CONFIG.track.width - 1.2, 0.05, 3.2),
-        new THREE.MeshStandardMaterial({
-          color: 0x00e5ff, emissive: 0x00c8e0, emissiveIntensity: 1.1,
-          roughness: 0.3, transparent: true, opacity: 0.92,
+        new THREE.BoxGeometry(GAME_CONFIG.track.width - 1.2, 0.04, 3.2),
+        new THREE.MeshBasicMaterial({
+          color: 0x18f0ff, transparent: true, opacity: 0.55, toneMapped: false,
+          depthWrite: false,
         }),
       );
-      mesh.position.set(point.x, 0.06, point.z);
+      mesh.position.set(point.x, 0.07, point.z);
       mesh.rotation.y = Math.atan2(-tangent.x, -tangent.z);
       this.group.add(mesh);
       this.boostPads.push({ t, mesh, usedByPlayer: false });
-      // 加速带上的箭头纹路，强化"加速"语义
-      const arrowMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75 });
+      // 三道亮白 V 形加速箭头（toneMapped:false 保持醒目，不随光照变暗）
+      const arrowMat = new THREE.MeshBasicMaterial({
+        color: 0xffffff, transparent: true, opacity: 0.95, toneMapped: false, depthWrite: false,
+      });
       for (let k = -1; k <= 1; k++) {
-        const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.4, 3), arrowMat);
-        arrow.rotation.x = -Math.PI / 2;
+        const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.65, 1.5, 3), arrowMat);
+        arrow.rotation.x = -Math.PI / 2; // 锥尖朝 +Z = 赛道前进方向
         arrow.position.set(k * 2.6, 0.1, 0);
         mesh.add(arrow);
       }

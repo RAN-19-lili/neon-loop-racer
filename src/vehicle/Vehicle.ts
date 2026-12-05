@@ -3,6 +3,8 @@ import * as CANNON from 'cannon-es';
 import { GAME_CONFIG } from '../config/game';
 import carPaintVertex from '../shaders/carPaint.vert.glsl?raw';
 import carPaintFragment from '../shaders/carPaint.frag.glsl?raw';
+import flameVertex from '../shaders/flame.vert.glsl?raw';
+import flameFragment from '../shaders/flame.frag.glsl?raw';
 import { AssetLoader, PLAYER_CAR } from '../core/AssetLoader';
 
 export interface DriveInput {
@@ -161,27 +163,36 @@ export class Vehicle {
       this.wheelSpinners.push(spinner);
     }
 
-    // 氮气尾焰：车尾 +Z 方向两团锥体，尖端朝后，默认隐藏
-    // 红色火焰：外层炽红 + 内层橙黄白热芯，叠加混合出高温喷焰质感
-    const flameMat = new THREE.MeshBasicMaterial({
-      color: 0xff2412, transparent: true, opacity: 0.9,
-      blending: THREE.AdditiveBlending, depthWrite: false,
-    });
-    const coreMat = new THREE.MeshBasicMaterial({
-      color: 0xffc21a, transparent: true, opacity: 0.95,
-      blending: THREE.AdditiveBlending, depthWrite: false,
-    });
+    // 氮气尾焰：车尾 +Z 方向两团锥体，尖端朝后，默认隐藏。
+    // 用自定义火焰 shader：噪声扰动的火舌 + 白热→橙→红渐变（图形学考点），
+    // 外焰 uHot=0（炽红）、内芯 uHot=1（白热），AdditiveBlending 叠加出高温喷焰。
+    const makeFlame = (radius: number, length: number, hot: number) => {
+      const uniforms = {
+        uTime: { value: 0 },
+        uStretch: { value: 1 },
+        uHot: { value: hot },
+      };
+      const mat = new THREE.ShaderMaterial({
+        vertexShader: flameVertex,
+        fragmentShader: flameFragment,
+        uniforms,
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const mesh = new THREE.Mesh(new THREE.ConeGeometry(radius, length, 10, 6), mat);
+      mesh.rotation.x = -Math.PI / 2; // 锥尖朝 +Z（车尾方向）
+      mesh.visible = false;
+      this.flames.push(mesh);
+      return mesh;
+    };
     for (const x of [-0.42, 0.42]) {
-      const outer = new THREE.Mesh(new THREE.ConeGeometry(0.22, 1.5, 8), flameMat);
-      outer.rotation.x = -Math.PI / 2; // 锥尖朝 +Z（车尾方向）
+      const outer = makeFlame(0.24, 1.6, 0);
       outer.position.set(x, 0.16, 2.35);
-      outer.visible = false;
-      const core = new THREE.Mesh(new THREE.ConeGeometry(0.1, 1.0, 8), coreMat);
-      core.rotation.x = -Math.PI / 2;
+      const core = makeFlame(0.11, 1.05, 1);
       core.position.set(x, 0.16, 2.1);
-      core.visible = false;
       this.mesh.add(outer, core);
-      this.flames.push(outer, core);
     }
   }
 
@@ -342,7 +353,7 @@ export class Vehicle {
     this.updateSkidMarks(dt, steerAngle);
   }
 
-  /** 氮气尾焰：氮气/加速带激活时显现，锥体长度随时间和速度抖动 */
+  /** 氮气尾焰：氮气/加速带激活时显现，shader 时间推进 + 速度/闪烁拉伸 */
   private updateFlames(dt: number): void {
     this.flameTime += dt;
     const active = this.nitroTime > 0 || this.boostTime > 0;
@@ -350,11 +361,10 @@ export class Vehicle {
       const flame = this.flames[i];
       flame.visible = active;
       if (!active) continue;
-      const flicker = 0.75 + Math.random() * 0.5;
-      const stretch = flicker * (1 + this.speed * 0.012);
-      flame.scale.set(1, stretch, 1); // 锥体沿本地 Y 轴为长度，旋转后对应车尾方向
-      const mat = flame.material as THREE.MeshBasicMaterial;
-      mat.opacity = 0.7 + Math.random() * 0.3;
+      const mat = flame.material as THREE.ShaderMaterial;
+      mat.uniforms.uTime.value = this.flameTime + i * 1.7; // 每团不同相位，避免同步
+      const flicker = 0.78 + Math.random() * 0.42;
+      mat.uniforms.uStretch.value = flicker * (1 + this.speed * 0.011);
     }
   }
 
