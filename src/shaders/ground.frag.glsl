@@ -59,5 +59,8 @@ void main() {
 
   vec3 dotColor = uDotColor * (0.85 + patches * 0.30);
   vec3 color = mix(base, dotColor, dot * 0.55 * fade);
+  // 路缘到草地的自然过渡带：中高 noise 区间偏亮一点，消除空平地的割裂感
+  float transition = smoothstep(0.52, 0.78, patches) * (1.0 - smoothstep(0.88, 1.0, patches));
+  color = mix(color, uDotColor * 0.72, transition * 0.12);
   gl_FragColor = vec4(color, 1.0);
 }

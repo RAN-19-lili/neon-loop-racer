@@ -23,7 +23,7 @@ void main() {
   flow = pow(flow, 8.0);
 
   // 车道中线：uv.x 为横向 0~1
-  float centerLine = smoothstep(0.018, 0.0, abs(vUv.x - 0.5));
+  float centerLine = 1.0 - smoothstep(0.0, 0.026, abs(vUv.x - 0.5));
 
   // 菲涅尔边缘光：视线与法线夹角越大越亮
   vec3 viewDir = normalize(cameraPosition - vWorldPos);
@@ -34,12 +34,16 @@ void main() {
   float diffuse = max(dot(normal, normalize(vec3(0.4, 1.0, 0.3))), 0.0);
 
   vec3 color = uBaseColor;
-  // 沥青颗粒：细密噪点打散平涂感
-  float grain = hash21(floor(vWorldPos.xz * 3.0)) - 0.5;
-  color *= 1.0 + grain * 0.10;
-  // 淡胎痕：沿行车方向的两道深色带，模拟常被碾压的车辙
-  float rut = exp(-pow((vUv.x - 0.32) * 14.0, 2.0)) + exp(-pow((vUv.x - 0.68) * 14.0, 2.0));
-  color *= 1.0 - rut * 0.06;
+  // 沥青颗粒：近景细颗粒 + 远景粗颗粒，按距离混合，避免近看平、远看闪
+  float viewDist = length(vWorldPos - cameraPosition);
+  float nearMix = 1.0 - smoothstep(20.0, 90.0, viewDist);
+  float grainNear = hash21(floor(vWorldPos.xz * 4.0)) - 0.5;
+  float grainFar = hash21(floor(vWorldPos.xz * 0.8)) - 0.5;
+  float grain = mix(grainFar, grainNear, nearMix);
+  color *= 1.0 + grain * 0.11;
+  // 车辙：加宽加深，并随噪声深浅起伏
+  float rut = exp(-pow((vUv.x - 0.32) * 10.0, 2.0)) + exp(-pow((vUv.x - 0.68) * 10.0, 2.0));
+  color *= 1.0 - rut * (0.09 + grainFar * 0.03);
   color += uFlowColor * flow * 0.15;
   color += vec3(0.25, 0.9, 1.0) * fresnel * 0.25;
   color += vec3(0.7, 0.8, 1.0) * centerLine * 0.12;

@@ -11,6 +11,7 @@ uniform float uMetalness;     // 金属度
 uniform float uRoughness;     // 粗糙度
 uniform vec3 uEnvTint;        // 环境反射染色
 uniform float uSweepStrength; // 扫光强度
+uniform float uSpeed;         // 车速（m/s），只微调视觉扫光
 uniform float uEmissive;      // 自发光强度（尾翼/车灯）
 uniform samplerCube uEnvMap;  // 真实天空环境贴图（Scene 一次性烘焙）
 
@@ -51,6 +52,8 @@ vec3 sampleEnvironment(vec3 reflectDir) {
   sky += vec3(1.0, 0.98, 0.92) * band * 0.22;
   float band2 = pow(max(sin(reflectDir.y * 5.0 - 1.2), 0.0), 40.0);
   sky += vec3(0.55, 0.75, 1.0) * band2 * 0.14;
+  // 上半球补一点天顶蓝，避免金属漆反射发灰
+  sky += vec3(0.05, 0.12, 0.22) * smoothstep(0.1, 0.9, reflectDir.y) * 0.35;
   return sky * uEnvTint;
 }
 
@@ -97,8 +100,14 @@ void main() {
   float clearF = 0.04 + 0.96 * pow(1.0 - NoV, 5.0);
   vec3 Hmain = normalize(V + Lmain);
   vec3 Hfill = normalize(V + Lfill);
-  vec3 clearSpec = vec3(pow(max(dot(N, Hmain), 0.0), 56.0)) * clearF * 1.2;
-  clearSpec += vec3(0.6, 0.78, 1.0) * pow(max(dot(N, Hfill), 0.0), 40.0) * clearF * 0.5;
+  // 清漆高光随粗糙度自然变钝，不再固定 56/40 次幂
+  float clearSharp = mix(96.0, 26.0, clamp(uRoughness, 0.0, 1.0));
+  float clearStrength = 1.0 - uRoughness * 0.45;
+  vec3 clearSpec = vec3(pow(max(dot(N, Hmain), 0.0), clearSharp)) * clearF * 1.2 * clearStrength;
+  clearSpec += vec3(0.6, 0.78, 1.0) * pow(max(dot(N, Hfill), 0.0), clearSharp * 0.7) * clearF * 0.5 * clearStrength;
+  // 极细清漆颗粒，减少塑料般的完美镜面感
+  float clearGrain = 0.92 + 0.08 * fract(sin(dot(vWorldPos.xz, vec2(12.9898, 78.233))) * 43758.5453);
+  clearSpec *= clearGrain;
 
   // ---- 环境反射：反射向量采样程序化天空 ----
   vec3 R = reflect(-V, N);
@@ -113,7 +122,8 @@ void main() {
   // 用模型坐标而非世界坐标：车行驶/转向时世界坐标剧变会让光带来回跳、看似闪烁。
   float sweep = sin(vLocalPos.z * 1.8 - uTime * 1.2);
   sweep = pow(max(sweep, 0.0), 8.0);
-  vec3 sweepGlow = vec3(0.4, 0.9, 1.0) * sweep * uSweepStrength;
+  float sweepBoost = uSweepStrength * (1.0 + clamp(uSpeed / 42.0, 0.0, 1.0) * 0.35);
+  vec3 sweepGlow = vec3(0.4, 0.9, 1.0) * sweep * sweepBoost;
 
   // ---- 合成：双光源直接光 + 间接反射 + 清漆 + 轮廓光 + 流光 + 自发光 ----
   vec3 color = direct + indirect + clearSpec + rim + sweepGlow;

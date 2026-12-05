@@ -102,17 +102,17 @@ void main() {
 
   // 体积自阴影：朝太阳方向再采一次密度，迎光面亮、背光面压暗（加强立体感）
   float lit = cloudLite(lowP + sun * 0.9);
-  float shadow = clamp(0.55 + (lowD - lit * 1.5) * 2.4, 0.35, 1.0);
+  float shadow = clamp(0.50 + (lowD - lit * 1.6) * 2.8, 0.28, 1.0); // 云底自阴影再拉开
 
   // 云底偏灰、云顶与向阳面偏白，底部更暗以凸显体积
   float sunFacing = clamp(up * 1.6 + pow(max(cosSun, 0.0), 3.0) * 0.4, 0.0, 1.0);
   float underLight = mix(0.72, 1.0, smoothstep(0.0, 0.35, up)); // 近地平线云底压暗
   vec3 cloudShade = mix(vec3(0.52, 0.60, 0.72), vec3(1.0, 0.99, 0.96), sunFacing * shadow) * underLight;
   // 银边：云层向阳侧边缘受阳光穿透（forward scattering）
-  float silver = pow(max(cosSun, 0.0), 6.0) * smoothstep(0.55, 0.72, lowD);
-  cloudShade += uSunColor * silver * 0.45; // 银边更亮，旧值 0.35
+  float silver = pow(max(cosSun, 0.0), 8.0) * smoothstep(0.60, 0.74, lowD); // 银边范围收窄
+  cloudShade += uSunColor * silver * 0.42;
   // 高层薄云：更淡、偏冷，叠在底层之上（压暗背光侧，拉开两层云层次）
-  vec3 highShade = mix(vec3(0.62, 0.70, 0.82), vec3(1.0), sunFacing) * 0.90;
+  vec3 highShade = mix(vec3(0.62, 0.70, 0.82), vec3(1.0), sunFacing) * 0.88;
 
   sky = mix(sky, highShade, highMask);
   sky = mix(sky, cloudShade, lowMask * 0.72); // 旧值 0.85：少遮一点蓝天

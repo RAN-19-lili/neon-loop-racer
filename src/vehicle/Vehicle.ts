@@ -47,8 +47,9 @@ export class Vehicle {
   private input: DriveInput = { ...IDLE_INPUT };
   private readonly wheelPivots: THREE.Group[] = [];
   private readonly wheelSpinners: THREE.Group[] = [];
-  // 车漆材质的 uTime 引用，每帧更新驱动扫光动画
+  // 车漆材质的 uTime/uSpeed 引用，每帧更新驱动扫光动画
   private readonly paintUniforms: THREE.IUniform[] = [];
+  private readonly paintSpeedUniforms: THREE.IUniform[] = [];
 
   // 渲染平滑：物理刚体每帧步进会有微小数值抖动，直接同步给网格会让车身"发抖"。
   // 这里把网格的位置/朝向做指数平滑跟随，视觉稳、物理判定仍用刚体真值。
@@ -106,10 +107,12 @@ export class Vehicle {
       uRoughness: { value: params.roughness },
       uEnvTint: { value: new THREE.Color(params.envTint) },
       uSweepStrength: { value: params.sweep },
+      uSpeed: { value: 0 },
       uEmissive: { value: params.emissive },
       uEnvMap: { value: EnvCapture.texture },
     };
     this.paintUniforms.push(uniforms.uTime);
+    this.paintSpeedUniforms.push(uniforms.uSpeed);
     return new THREE.ShaderMaterial({
       vertexShader: carPaintVertex,
       fragmentShader: carPaintFragment,
@@ -340,8 +343,9 @@ export class Vehicle {
 
   /** 物理步进后调用：把刚体姿态平滑同步给渲染网格，并驱动车轮动画 */
   syncMesh(dt: number): void {
-    // 推进车漆 shader 时间，驱动扫过流光
+    // 推进车漆 shader 时间与车速，扫光随速度微增
     for (const uniform of this.paintUniforms) uniform.value += dt;
+    for (const uniform of this.paintSpeedUniforms) uniform.value = this.speed;
 
     const bodyPos = new THREE.Vector3(this.body.position.x, this.body.position.y, this.body.position.z);
     const bodyQuat = new THREE.Quaternion(
