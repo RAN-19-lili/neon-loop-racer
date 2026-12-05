@@ -527,21 +527,12 @@ export class Scenery {
         continue;
       }
 
-      // 灯柱：贴路外侧，柱顶加自发光灯泡；少量灯柱补真实点光，控制光源数量
+      // 灯柱：贴路外侧；只保留少量真实点光，不再自绘灯泡球壳
       if (r < 0.78) {
         const post = this.place('lightPostModern', t, this.halfWidth + 2.4, 7, { faceTrack: true });
-        const lampY = AssetLoader.size('lightPostModern').y;
-        const bulb = new THREE.Mesh(
-          new THREE.SphereGeometry(0.12, 8, 6),
-          new THREE.MeshBasicMaterial({ color: 0xe8f6ff, toneMapped: false }),
-        );
-        // post 被整体缩放到 7m，灯泡要反向缩放，保持世界半径约 0.12m
-        bulb.scale.setScalar(1 / post.scale.x);
-        bulb.position.y = lampY;
-        post.add(bulb);
         if (i % 6 === 0) {
           const lamp = new THREE.PointLight(0xffd9a0, 0.45, 18, 2);
-          lamp.position.y = lampY - 0.2;
+          lamp.position.y = AssetLoader.size('lightPostModern').y - 0.2;
           post.add(lamp);
         }
         continue;
