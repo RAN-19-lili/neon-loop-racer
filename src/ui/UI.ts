@@ -46,6 +46,7 @@ export class UI {
   onQuit?: () => void;
   onDifficultyChange?: (difficulty: AiDifficulty) => void;
   onQualityChange?: (high: boolean) => void;
+  onAudioChange?: (muted: boolean) => void;
   onCreateRoom?: () => void;
   onJoinRoom?: (code: string) => void;
   onLeaveRoom?: () => void;
@@ -168,6 +169,13 @@ export class UI {
             <button class="quality-btn" data-quality="low">流畅</button>
           </div>
         </div>
+        <div class="setting-row">
+          <span>声音</span>
+          <div class="setting-buttons">
+            <button class="audio-btn active" data-audio="on">开</button>
+            <button class="audio-btn" data-audio="off">静音</button>
+          </div>
+        </div>
         <button id="settingsBackBtn">返回</button>
       </div>
       <div class="panel hidden" id="result">
@@ -235,6 +243,13 @@ export class UI {
         this.toast.classList.toggle('show', false);
       });
     });
+    root.querySelectorAll<HTMLButtonElement>('.audio-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const muted = btn.dataset.audio === 'off';
+        this.setAudioMuted(muted);
+        this.onAudioChange?.(muted);
+      });
+    });
     this.setDifficulty(this.difficulty);
   }
 
@@ -261,6 +276,13 @@ export class UI {
       btn.classList.toggle('active', btn.dataset.difficulty === difficulty);
     });
     this.el('difficultyDesc').textContent = DIFFICULTIES[difficulty].desc;
+  }
+
+  /** 同步声音按钮选中态 */
+  setAudioMuted(muted: boolean): void {
+    document.querySelectorAll<HTMLButtonElement>('.audio-btn').forEach((btn) => {
+      btn.classList.toggle('active', (btn.dataset.audio === 'off') === muted);
+    });
   }
 
   private el(id: string): HTMLElement {

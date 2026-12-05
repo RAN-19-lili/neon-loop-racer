@@ -6,6 +6,7 @@ import { SceneCore } from './Scene';
 import { Track } from '../track/Track';
 import { TrackItems, type TrackItemEvent } from '../track/TrackItems';
 import { VisualParticles } from '../effects/Particles';
+import { AudioManager } from '../audio/AudioManager';
 import { Vehicle, type DriveInput } from '../vehicle/Vehicle';
 import { RivalField } from '../ai/Rival';
 import { formatTime, UI } from '../ui/UI';
@@ -29,6 +30,7 @@ export class Game {
   private readonly vehicle: Vehicle;
   private readonly rivals: RivalField;
   private readonly particles: VisualParticles;
+  private readonly audio: AudioManager;
   private readonly ui: UI;
   private readonly multiplayer = new Multiplayer();
   private readonly remoteCars: RemoteCars;
@@ -50,6 +52,8 @@ export class Game {
    * 往回跑会扣减，只有真正累计跑满一圈才可能计圈，彻底杜绝"起点来回蹭刷圈"。
    */
   private lapDistance = 0;
+  /** 氮气播放边沿检测：只触发一次喷射音，不影响氮气计时 */
+  private lastNitroActive = false;
   /** 把进度差环绕到 [-0.5, 0.5]，避免 0.99→0.01 被当成 -0.98 */
   private wrapDelta(d: number): number {
     let x = d;
@@ -84,6 +88,7 @@ export class Game {
 
     this.particles = new VisualParticles();
     this.core.scene.add(this.particles.points);
+    this.audio = new AudioManager();
 
     this.rivals = new RivalField(this.track, this.core.scene, this.world);
 
@@ -124,6 +129,8 @@ export class Game {
     this.ui.onQuit = () => this.quitGame();
     this.ui.onDifficultyChange = (d) => this.setDifficulty(d);
     this.ui.onQualityChange = (high) => this.setQuality(high);
+    this.ui.onAudioChange = (muted) => this.audio.setMuted(muted);
+    this.ui.setAudioMuted(this.audio.isMuted());
 
     this.bestLap = this.loadBest();
     // 恢复上次选择的难度
@@ -184,12 +191,16 @@ export class Game {
       return;
     }
 
+    let driveInput: DriveInput | null = null;
+
     if (this.state === 'countdown') {
       this.vehicle.clearInput();
       this.countdown -= dt;
       const shown = Math.ceil(this.countdown);
       if (shown !== this.lastCountdownShown) {
         this.lastCountdownShown = shown;
+        if (shown > 0) this.audio.playClick();
+        else this.audio.playCountdownGo();
         this.ui.showCountdown(shown > 0 ? String(shown) : 'GO!');
       }
       if (this.countdown <= 0) {
@@ -211,7 +222,8 @@ export class Game {
     const active = this.state === 'countdown' || this.state === 'racing';
 
     if (this.state === 'racing') {
-      this.vehicle.setInput(this.readInput());
+      driveInput = this.readInput();
+      this.vehicle.setInput(driveInput);
       this.raceTime += dt;
       this.rivals.update(dt, { progress: this.playerProgress, lane: 0 });
     }
@@ -248,6 +260,17 @@ export class Game {
     }
 
     this.rig.update(this.vehicle.mesh, dt, this.vehicle.speed);
+
+    // 音频只挂现有事件与输入状态，不参与玩法判定
+    const nitroActive = this.vehicle.nitroTime > 0;
+    if (nitroActive && !this.lastNitroActive) this.audio.playNitro();
+    this.lastNitroActive = nitroActive;
+    const drifting = driveInput !== null && (
+      driveInput.handbrake || (Math.abs(driveInput.steer) > 0.55 && this.vehicle.speed > 14)
+    );
+    this.audio.update(
+      this.vehicle.speed, driveInput?.throttle ?? 0, nitroActive, drifting, dt,
+    );
   }
 
   /** 联机同步：上报自身状态 + 平滑远程车 + 渲染远程车 */
@@ -419,10 +442,12 @@ export class Game {
         this.vehicle.triggerBoostPad();
         this.particles.emitBurst(event.position, 14, 0xffd9a8);
         this.particles.emitBurst(event.position, 8, 0xffffff);
+        this.audio.playBoost();
         this.ui.showToast('加速带！速度提升');
       } else if (event.type === 'pickup') {
         this.particles.emitBurst(event.position, 22, 0xffd45a);
         this.particles.emitBurst(event.position, 14, 0x8ffcff);
+        this.audio.playPickup();
         if (this.vehicle.addNitro()) {
           this.ui.showToast('拾取氮气！按空格释放');
         } else {
@@ -435,6 +460,7 @@ export class Game {
   private finish(): void {
     this.state = 'finished';
     this.vehicle.stop();
+    this.audio.playFinish();
     const rank = this.calculateRank();
     const totalRacers = this.totalRacers;
     this.ui.showResult({
@@ -525,6 +551,7 @@ export class Game {
     this.rivals.reset();
     this.trackItems.reset();
     this.particles.reset();
+    this.lastNitroActive = false;
   }
 
   private loadBest(): number | null {

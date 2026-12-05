@@ -187,6 +187,18 @@ button.secondary:hover {
   font-size: 13px;
 }
 
+.setting-buttons .audio-btn {
+  background: rgba(255, 255, 255, 0.06);
+  color: #cfe4f5;
+  border-color: #3b5f7a;
+}
+
+.setting-buttons .audio-btn.active {
+  background: #00e5ff;
+  color: #06121f;
+  border-color: #00e5ff;
+}
+
 .countdown {
   position: absolute;
   left: 50%;
