@@ -374,6 +374,9 @@ export class UI {
   showCountdown(text: string): void {
     this.countdown.textContent = text;
     this.countdown.style.display = 'block';
+    this.countdown.classList.remove('pop');
+    void this.countdown.offsetWidth;
+    this.countdown.classList.add('pop');
   }
 
   hideCountdown(): void {

@@ -643,3 +643,75 @@ button.secondary:hover {
   color: #7f9bb5;
   line-height: 1.4;
 }
+
+/* ===== P0-5 UI 动效与层级质感（纯样式，不改数据字段） ===== */
+
+/* 面板入场：从下方轻微浮入，避免硬切 */
+.panel {
+  animation: panel-in 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes panel-in {
+  from { opacity: 0; transform: translate(-50%, -46%) scale(0.97); }
+  to   { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+
+/* 倒计时数字：每次切换重触发缩放淡入（UI.showCountdown 切 .pop 类） */
+.countdown.pop {
+  animation: countdown-pop 0.85s ease-out both;
+}
+@keyframes countdown-pop {
+  0%   { opacity: 0; transform: translate(-50%, -50%) scale(1.6); }
+  25%  { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  75%  { opacity: 1; transform: translate(-50%, -50%) scale(0.94); }
+  100% { opacity: 0.85; transform: translate(-50%, -50%) scale(1); }
+}
+
+/* 按钮按下反馈 */
+button:active {
+  transform: translateY(1px) scale(0.98);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.25);
+}
+
+/* 速度数字：柔和青色光晕，随数值变化不闪 */
+.speed-box b {
+  text-shadow: 0 0 22px rgba(0, 229, 255, 0.55), 0 0 8px rgba(0, 229, 255, 0.3);
+}
+
+/* 氮气条：渐变填充 + 激活呼吸高亮 */
+.nitro-bar i {
+  background: linear-gradient(90deg, #d62c18, #ff6a3d 60%, #ffc21a);
+  box-shadow: inset 0 0 6px rgba(255, 180, 80, 0.35);
+}
+.nitro-bar i.active {
+  background: linear-gradient(90deg, #ff6a3d, #ffc21a 55%, #fff3b0);
+  animation: nitro-breathe 0.9s ease-in-out infinite;
+}
+@keyframes nitro-breathe {
+  0%, 100% { box-shadow: 0 0 8px #ff3a20, 0 0 16px rgba(255, 194, 26, 0.5); }
+  50%      { box-shadow: 0 0 14px #ff6a3d, 0 0 26px rgba(255, 194, 26, 0.85); }
+}
+
+/* 结算面板：卡片分层入场 */
+#result .panel-body,
+#resultBody {
+  animation: result-in 0.45s ease-out 0.1s both;
+}
+@keyframes result-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* 小地图描边配色与 HUD 协调 */
+.minimap {
+  border-color: rgba(0, 229, 255, 0.45);
+  box-shadow: 0 0 18px rgba(0, 229, 255, 0.18), inset 0 0 12px rgba(0, 30, 60, 0.4);
+}
+
+/* 窄屏不破版 */
+@media (max-width: 640px) {
+  .panel { min-width: 0; width: calc(100% - 24px); padding: 22px 18px; }
+  .hud-bottom { width: calc(100% - 16px); height: auto; flex-wrap: wrap; }
+  .hud-left { width: 100%; }
+  .speed-box b { font-size: 32px; }
+  .countdown { font-size: 68px; }
+}
