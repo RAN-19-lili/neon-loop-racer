@@ -107,12 +107,19 @@ export class AssetLoader {
     this.loadPromise = Promise.all(
       USED_MODELS.map(
         (name) =>
-          new Promise<void>((resolve, reject) => {
+          new Promise<void>((resolve) => {
+            // 单个模型 12s 超时兜底：任一 GLB 挂起也不能让整局卡在加载页。
+            // 装饰模型失败只跳过（少个摆件），玩家车 raceCarRed 失败则整体失败。
+            const timer = window.setTimeout(() => {
+              console.warn(`模型 ${name} 加载超时，已跳过`);
+              resolve();
+            }, name === PLAYER_CAR ? 30000 : 12000);
             loader.load(
               // 相对 BASE_URL（vite base='./'）：本地根路径与线上子路径部署都能正确解析，
               // 避免硬编码 '/models/' 在静态托管子目录下被解析到域名根导致 404。
               `${import.meta.env.BASE_URL}models/${name}.glb`,
               (gltf) => {
+                window.clearTimeout(timer);
                 const scene = gltf.scene;
                 scene.traverse((obj) => {
                   if (obj instanceof THREE.Mesh) {
@@ -131,7 +138,11 @@ export class AssetLoader {
                 resolve();
               },
               undefined,
-              (error) => reject(new Error(`加载模型 ${name} 失败: ${String(error)}`)),
+              (error) => {
+                window.clearTimeout(timer);
+                console.warn(`模型 ${name} 加载失败，已跳过: ${String(error)}`);
+                resolve();
+              },
             );
           }),
       ),
@@ -309,7 +320,20 @@ export class AssetLoader {
 
   private static require(name: ModelName): Template {
     const template = this.templates.get(name);
-    if (!template) throw new Error(`模型 ${name} 尚未加载`);
-    return template;
+    if (template) return template;
+    // 玩家车必须在场，不能占位
+    if (name === PLAYER_CAR) throw new Error(`玩家车模型 ${name} 尚未加载`);
+    // 装饰模型加载失败/超时：用 1×1×1 占位块兜底，避免整局卡在场景构建
+    console.warn(`模型 ${name} 缺失，使用占位块`);
+    const placeholder = new THREE.Group();
+    placeholder.add(new THREE.Mesh(
+      new THREE.BoxGeometry(1, 1, 1),
+      new THREE.MeshStandardMaterial({ color: 0xcccccc }),
+    ));
+    return {
+      scene: placeholder,
+      size: new THREE.Vector3(1, 1, 1),
+      offset: new THREE.Vector3(0, 0.5, 0),
+    };
   }
 }
