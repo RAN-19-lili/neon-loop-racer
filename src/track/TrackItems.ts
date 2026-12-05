@@ -95,49 +95,57 @@ export class TrackItems {
     // 预留接口：未来可加更多共享几何体，当前道具在 spawnPickup 里即时创建
   }
 
-  /** 每圈生成一个氮气道具（在赛道的随机位置，避开起跑线前后） */
+  /** 每圈生成多个氮气道具：分段均分 + 抖动，车道左右随机，避开起跑线前后 */
   spawnPickupForLap(lap: number): void {
     if (this.spawnedForLap.has(lap)) return;
     this.spawnedForLap.add(lap);
-    const { startT, endT } = GAME_CONFIG.pickup;
-    // 确定性伪随机：同一圈位置固定，便于复现与答辩展示
-    const r = Math.abs(Math.sin(lap * 91.7 + 13.3)) % 1;
-    const t = startT + r * (endT - startT);
-    const lane = (Math.abs(Math.sin(lap * 37.1)) - 0.5) * 5;
-    const { point, tangent } = this.track.getPointAt(t);
-    const side = new THREE.Vector3().crossVectors(tangent, UP).normalize();
-    const pos = point.clone().addScaledVector(side, lane);
-    pos.y = 1.1;
+    const { startT, endT, perLap } = GAME_CONFIG.pickup;
+    const span = endT - startT;
 
-    const group = new THREE.Group();
-    const core = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.65),
-      new THREE.MeshStandardMaterial({
-        color: 0xff3a20, emissive: 0xff2a12, emissiveIntensity: 1.8,
-        metalness: 0.3, roughness: 0.2,
-      }),
-    );
-    const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(0.95, 0.08, 8, 24),
-      new THREE.MeshBasicMaterial({ color: 0xffc21a, toneMapped: false }),
-    );
-    ring.rotation.x = Math.PI / 2;
-    // 外圈脉动光环：拾取点更醒目，仍保持低模轻量
-    const halo = new THREE.Mesh(
-      new THREE.TorusGeometry(1.25, 0.04, 8, 24),
-      new THREE.MeshBasicMaterial({
-        color: 0x6ff5ff, transparent: true, opacity: 0.45, toneMapped: false,
-        blending: THREE.AdditiveBlending, depthWrite: false,
-      }),
-    );
-    halo.rotation.x = Math.PI / 2;
-    group.add(core, ring, halo);
-    group.position.copy(pos);
-    this.group.add(group);
-    this.pickups.push({
-      t, lane, position: pos, mesh: group, core, ring, halo,
-      taken: false, spin: Math.random() * 6,
-    });
+    for (let i = 0; i < perLap; i++) {
+      // 三段均分，段内留 15% 边距再抖动，三个罐不会挤到一起
+      const segStart = startT + (span * i) / perLap;
+      const segEnd = startT + (span * (i + 1)) / perLap;
+      const segLen = segEnd - segStart;
+      const tr = Math.abs(Math.sin(lap * 91.7 + i * 37.3 + 13.3)) % 1;
+      const t = segStart + (0.15 + tr * 0.7) * segLen;
+      const lane = (Math.abs(Math.sin(lap * 37.1 + i * 19.7)) - 0.5) * 8; // [-4, 4]
+
+      const { point, tangent } = this.track.getPointAt(t);
+      const side = new THREE.Vector3().crossVectors(tangent, UP).normalize();
+      const pos = point.clone().addScaledVector(side, lane);
+      pos.y = 1.1;
+
+      const group = new THREE.Group();
+      const core = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.65),
+        new THREE.MeshStandardMaterial({
+          color: 0xff3a20, emissive: 0xff2a12, emissiveIntensity: 1.8,
+          metalness: 0.3, roughness: 0.2,
+        }),
+      );
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(0.95, 0.08, 8, 24),
+        new THREE.MeshBasicMaterial({ color: 0xffc21a, toneMapped: false }),
+      );
+      ring.rotation.x = Math.PI / 2;
+      // 外圈脉动光环：拾取点更醒目，仍保持低模轻量
+      const halo = new THREE.Mesh(
+        new THREE.TorusGeometry(1.25, 0.04, 8, 24),
+        new THREE.MeshBasicMaterial({
+          color: 0x6ff5ff, transparent: true, opacity: 0.45, toneMapped: false,
+          blending: THREE.AdditiveBlending, depthWrite: false,
+        }),
+      );
+      halo.rotation.x = Math.PI / 2;
+      group.add(core, ring, halo);
+      group.position.copy(pos);
+      this.group.add(group);
+      this.pickups.push({
+        t, lane, position: pos, mesh: group, core, ring, halo,
+        taken: false, spin: Math.random() * 6,
+      });
+    }
   }
 
   /**
