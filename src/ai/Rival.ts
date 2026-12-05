@@ -191,12 +191,13 @@ export class Rival {
    * 并左右错开到各自偏好车道，保证 AI 全部在玩家（t=0 起跑线）之后。
    */
   reset(index: number): void {
-    this.t = -(12 + index * 12) / this.track.length;
+    // 发车格全部在玩家（t=0）后方，前后间距拉大；左右车道交替错开
+    this.t = -(16 + index * 14) / this.track.length;
     this.lap = 0; // 尚未过起跑线，进度为负
     this.finished = false;
-    this.lane = THREE.MathUtils.clamp(
-      GAME_CONFIG.ai.laneOffset * this.style.laneFactor, -LANE_LIMIT, LANE_LIMIT,
-    );
+    this.body.collisionResponse = true;
+    // 只改发车摆位，不改巡道选速/性格
+    this.lane = [-3.6, 3.6, -1.8, 1.8][index % 4];
     this.phase = this.style.seed;
     this.speed = this.targetSpeed();
     this.syncMesh();
@@ -241,6 +242,8 @@ export class Rival {
       if (this.lap > GAME_CONFIG.totalLaps) {
         this.lap = GAME_CONFIG.totalLaps;
         this.finished = true;
+        // 完赛后只保留显示与名次：关闭碰撞响应，避免停在终点线挡住玩家冲线
+        this.body.collisionResponse = false;
       }
     }
     this.syncMesh();
