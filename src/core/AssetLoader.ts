@@ -73,7 +73,7 @@ export type ModelName = (typeof USED_MODELS)[number];
  * 玩家车型号：改这一个值即可换车，不满意改回 'raceCarRed' 即恢复原车。
  * 六辆 zuujis 车均为 CC0，米单位、+Z 朝前、y=0 轮胎接地，已归一化到同一尺度。
  */
-export const PLAYER_CAR: ModelName = 'bluehour';
+export const PLAYER_CAR: ModelName = 'raceCarRed';
 
 /** 组装成品车轮子的槽位（每组含轮胎/轮毂多个 primitive） */
 export interface CarWheel {
