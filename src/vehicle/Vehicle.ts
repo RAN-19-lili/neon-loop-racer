@@ -164,18 +164,6 @@ export class Vehicle {
     strip.position.set(0, isZuujis ? 0.55 : 0.32, isZuujis ? 1.8 : 1.72);
     this.mesh.add(strip);
 
-    // 车底接触暗部：半透明软圆片贴地，增强接地感（纯视觉，不参与物理）
-    const ao = new THREE.Mesh(
-      new THREE.CircleGeometry(1.7, 24),
-      new THREE.MeshBasicMaterial({
-        color: 0x0a1018, transparent: true, opacity: 0.34,
-        depthWrite: false, side: THREE.DoubleSide,
-      }),
-    );
-    ao.rotation.x = -Math.PI / 2;
-    ao.position.y = -GAME_CONFIG.vehicle.rideHeight + 0.02;
-    this.mesh.add(ao);
-
     // 四个轮子：pivot 负责转向（前两轮），spinner 负责滚动。
     // GLB 轮子几何体已按轮心归零，直接挂到 spinner 下即可原地滚动。
     const order = ['frontLeft', 'frontRight', 'backLeft', 'backRight'] as const;

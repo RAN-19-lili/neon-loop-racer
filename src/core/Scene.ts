@@ -16,9 +16,9 @@ export class SceneCore {
   private readonly post: PostPipeline;
 
   constructor(private readonly container: HTMLElement) {
-    // 白天模式：浅蓝雾与背景，配合天空穹顶；压白第一批旧值：背景 0xbfe0f5 / 雾 0xbdd8e6 / 密度 0.0022
-    this.scene.background = new THREE.Color(0xaecbe0);
-    this.scene.fog = new THREE.FogExp2(0xaecbd8, 0.0016);
+    // 白天模式：雾略深，背景同步衔接（旧值：背景 0xaecbe0 / 雾 0xaecbd8 / 密度 0.0016）
+    this.scene.background = new THREE.Color(0xa6c2d8);
+    this.scene.fog = new THREE.FogExp2(0xa6c4d0, 0.0016);
 
     // 透视投影相机：fov / 宽高比 / 近远裁剪面
     this.camera = new THREE.PerspectiveCamera(
@@ -37,7 +37,7 @@ export class SceneCore {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     this.renderer.setSize(container.clientWidth, container.clientHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.20; // 压白第一批：旧值 1.45
+    this.renderer.toneMappingExposure = 1.08; // 任务 A 降亮：旧值 1.20
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(this.renderer.domElement);
@@ -55,8 +55,8 @@ export class SceneCore {
 
   /** 半球光做环境补光，方向光做主光并投射动态阴影（白天：明亮自然光） */
   private setupLights(): void {
-    // 压白第一批旧值：半球光地面色 0x8fa496 / 强度 2.1；主光强度 2.6
-    const hemi = new THREE.HemisphereLight(0xd6ecff, 0x7e9485, 1.5);
+    // 任务 A 旧值：半球光 1.5 / 冷补光 0.45 / 轮廓光 0.35；主光暂留 3.0，先看预览再决定是否降到 2.7
+    const hemi = new THREE.HemisphereLight(0xd6ecff, 0x7e9485, 1.2);
     this.scene.add(hemi);
 
     const sun = new THREE.DirectionalLight(0xfff6e8, 3.0);
@@ -73,11 +73,11 @@ export class SceneCore {
     this.scene.add(sun);
 
     // 弱冷色补光：勾出背光侧轮廓，强度克制避免冲淡白天场景
-    const fill = new THREE.DirectionalLight(0x9fc4ff, 0.45);
+    const fill = new THREE.DirectionalLight(0x9fc4ff, 0.30);
     fill.position.set(-70, 45, -60);
     this.scene.add(fill);
     // 反向轮廓光：与主光拉开角度，让车身从地面/背景里分离
-    const rim = new THREE.DirectionalLight(0xffe8c8, 0.35);
+    const rim = new THREE.DirectionalLight(0xffe8c8, 0.25);
     rim.position.set(-30, 25, 90);
     this.scene.add(rim);
   }
