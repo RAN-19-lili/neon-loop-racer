@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Sky } from './Sky';
+import { PostPipeline } from '../effects/PostPipeline';
 
 /**
  * 场景 / 相机 / 渲染器 / 灯光 / 时钟 的统一入口。
@@ -11,6 +12,7 @@ export class SceneCore {
   readonly renderer: THREE.WebGLRenderer;
   readonly clock = new THREE.Clock();
   readonly sky = new Sky();
+  private readonly post: PostPipeline;
 
   constructor(private readonly container: HTMLElement) {
     // 白天模式：浅蓝雾与背景，配合天空穹顶；降低雾密度让远处场景清晰可见
@@ -44,6 +46,8 @@ export class SceneCore {
     this.scene.add(this.sky.mesh);
     // 地面网格已由 Scenery 的点阵地台 shader 取代，避免蓝色 GridHelper 与之冲突
 
+    this.post = new PostPipeline(this.renderer, this.scene, this.camera);
+
     window.addEventListener('resize', this.handleResize);
   }
 
@@ -72,9 +76,17 @@ export class SceneCore {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+    this.post.resize(w, h);
   };
 
+  /** 画质开关：高配启用 Bloom，低配回退直接渲染 */
+  setBloomEnabled(enabled: boolean): void {
+    this.post.setEnabled(enabled);
+  }
+
   render(): void {
-    this.renderer.render(this.scene, this.camera);
+    // Bloom 由 PostPipeline 内部判断开关；关闭时直接调 renderer 避免 composer 开销
+    if (this.post.isEnabled()) this.post.render();
+    else this.renderer.render(this.scene, this.camera);
   }
 }

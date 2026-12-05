@@ -475,10 +475,11 @@ export class Game {
     this.saveDifficulty(difficulty);
   }
 
-  /** 画质切换：控制阴影与像素比 */
+  /** 画质切换：控制阴影、像素比与 Bloom 后处理 */
   private setQuality(high: boolean): void {
     this.core.renderer.shadowMap.enabled = high;
     this.core.renderer.setPixelRatio(high ? Math.min(window.devicePixelRatio, 1.5) : 1);
+    this.core.setBloomEnabled(high);
   }
 
   private resetRace(): void {
