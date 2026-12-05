@@ -21,33 +21,33 @@ export interface DifficultyPreset {
 export const DIFFICULTIES: Record<AiDifficulty, DifficultyPreset> = {
   rookie: {
     label: '新手',
-    desc: 'AI 提速更稳，入弯少减速，适合熟悉赛道',
-    baseSpeed: 27, // 旧值 24
+    desc: 'AI 均速约 86km/h，明显慢，可轻松超越',
+    baseSpeed: 24, // 旧值 27：新手档回落到易上手速度
     skillSpread: 0.22,
-    cornerSkill: 0.58, // 旧值 0.50
-    cornerPenalty: 0.15, // 旧值 0.19，弯道减速占基准速度比例（越大越慢）
-    lapSpeedUp: 0.5, // 旧值 0.4
-    reaction: 1.0, // 旧值 0.9
+    cornerSkill: 0.55, // 旧值 0.58
+    cornerPenalty: 0.18, // 旧值 0.15，弯道减速占基准速度比例（越大越慢）
+    lapSpeedUp: 0.4, // 旧值 0.5
+    reaction: 1.0,
   },
   normal: {
     label: '入门',
-    desc: 'AI 攻弯更积极，速度势均力敌',
-    baseSpeed: 34, // 旧值 31
+    desc: 'AI 均速约 148km/h，与玩家平跑贴身缠斗',
+    baseSpeed: 41, // 旧值 34
     skillSpread: 0.16,
-    cornerSkill: 0.84, // 旧值 0.78
-    cornerPenalty: 0.09, // 旧值 0.12
-    lapSpeedUp: 0.7, // 旧值 0.6
-    reaction: 1.2, // 旧值 1.1
+    cornerSkill: 0.84,
+    cornerPenalty: 0.09,
+    lapSpeedUp: 0.7,
+    reaction: 1.2,
   },
   pro: {
     label: '职业',
-    desc: 'AI 高速攻弯、主动封线，保留超车空间',
-    baseSpeed: 40.5, // 旧值 38.5，玩家极速 42，不压太多
+    desc: 'AI 直道约 162km/h，需加速带 + 氮气反超',
+    baseSpeed: 45, // 旧值 40.5，入弯让速保留反超窗口
     skillSpread: 0.10,
-    cornerSkill: 1.00, // 旧值 0.97
-    cornerPenalty: 0.06, // 旧值 0.075
-    lapSpeedUp: 1.0, // 旧值 0.9
-    reaction: 1.55, // 旧值 1.45
+    cornerSkill: 1.00,
+    cornerPenalty: 0.05, // 旧值 0.06
+    lapSpeedUp: 1.0,
+    reaction: 1.50, // 旧值 1.55
   },
 };
 
