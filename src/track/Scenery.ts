@@ -206,7 +206,8 @@ export class Scenery {
 
     // 每株草：随机位置由实例矩阵给出；相位/振幅/色相作为实例属性
     const spacing = 0.8;
-    const rows = 9;
+    // 起始前移到路缘外 0.8m，行数补到 13 保持原有外缘覆盖宽度
+    const rows = 13;
     const count = Math.floor(this.track.length / spacing) * rows * 2;
     const phases = new Float32Array(count);
     const amplitudes = new Float32Array(count);
@@ -236,8 +237,8 @@ export class Scenery {
           if (i >= count) break;
           const seed = s * 37 + r * 11 + (dir > 0 ? 3 : 71);
           const jitter = (this.random(seed) - 0.5) * spacing;
-          // 内侧贴沙地缓冲边缘起铺，外侧稍远，避免草叶长到赛道上
-          const offset = this.halfWidth + 5.2 + r * 1.02 + jitter;
+          // 从路缘外 0.8m 起铺，给沥青留约半米路缘带；抖动不越过起始线
+          const offset = Math.max(this.halfWidth + 0.8, this.halfWidth + 0.8 + r * 1.02 + jitter);
           const x = point.x + outward.x * offset * dir + tangent.x * jitter * 0.5;
           const z = point.z + outward.z * offset * dir + tangent.z * jitter * 0.5;
 
