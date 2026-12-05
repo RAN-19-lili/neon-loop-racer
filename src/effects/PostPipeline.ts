@@ -27,9 +27,9 @@ export class PostPipeline {
     // strength 强度 / radius 半径 / threshold 阈值：白天场景保守设置
     this.bloom = new UnrealBloomPass(
       new THREE.Vector2(window.innerWidth, window.innerHeight),
-      0.28,  // strength：白天场景收一档，避免整图发白
+      0.33,  // strength：旧值 0.28，只托高亮物
       0.4,   // radius：光晕贴着高亮物扩散
-      0.88,  // threshold：自发光霓虹/尾焰溢出，普通路面/天空/草地不参与
+      0.85,  // threshold：旧值 0.88，略收一点让霓虹/尾焰更跳
     );
     this.composer.addPass(this.bloom);
     // OutputPass 统一做 ACES 色调映射 + sRGB 输出，避免链路颜色偏差

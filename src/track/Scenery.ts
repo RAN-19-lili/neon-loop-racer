@@ -29,9 +29,9 @@ export class Scenery {
   private readonly track: Track;
   private readonly center = new THREE.Vector3(); // 赛道围合中心（内场锚点）
   private groundUniforms = {
-    // 白天草地：明亮的青绿底 + 略浅的点阵，经 ACES 后呈现清爽的赛场地台
-    uBaseColor: { value: new THREE.Color(0x6f9e78) },
-    uDotColor: { value: new THREE.Color(0x9cc4a5) },
+    // 白天草地：饱和青绿底 + 更亮的点阵，经 ACES 后保持明快但不发白（旧值 0x6f9e78 / 0x9cc4a5）
+    uBaseColor: { value: new THREE.Color(0x57a35f) },
+    uDotColor: { value: new THREE.Color(0xaed8a6) },
     uSpacing: { value: 2.6 },
     uDotRadius: { value: 0.16 },
   };
@@ -39,10 +39,10 @@ export class Scenery {
   private grassUniforms = {
     uTime: { value: 0 },
     uWind: { value: 0.26 },
-    uRootColor: { value: new THREE.Color(0x2f6b32) },
-    uTipColor: { value: new THREE.Color(0x76b455) },
-    uFogColor: { value: new THREE.Color(0xbdd8e6) },
-    uFogDensity: { value: 0.0022 },
+    uRootColor: { value: new THREE.Color(0x256b2e) }, // 旧值 0x2f6b32
+    uTipColor: { value: new THREE.Color(0x6fc24a) }, // 旧值 0x76b455
+    uFogColor: { value: new THREE.Color(0xaecbd8) }, // 与 Scene 雾同步，旧值 0xbdd8e6
+    uFogDensity: { value: 0.0016 }, // 与 Scene 雾同步，旧值 0.0022
   };
 
   constructor(track: Track) {
@@ -134,6 +134,35 @@ export class Scenery {
     obj.scale.setScalar(s);
     this.group.add(obj);
     return obj;
+  }
+
+  /**
+   * 给单个摆件提饱和：只改克隆出来的材质，不改共享模板与摆放位置。
+   * mode='green' 只染绿色系（树叶），'warm' 只染红橙色系（横幅/座席/帐篷）。
+   */
+  private tint(group: THREE.Group, color: number, mode: 'green' | 'warm', emissive = 0x000000): void {
+    group.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      const cloneMaterial = (mat: THREE.Material): THREE.Material => {
+        const c = (mat as THREE.MeshStandardMaterial).clone();
+        if (c instanceof THREE.MeshStandardMaterial) {
+          const base = c.color;
+          const isGreen = base.g > base.r * 1.08 && base.g > base.b * 1.08;
+          const isWarm = base.r > base.g * 1.08 && base.r > base.b * 1.08;
+          if ((mode === 'green' && isGreen) || (mode === 'warm' && isWarm)) {
+            c.color.setHex(color);
+            if (emissive !== 0x000000) {
+              c.emissive.setHex(emissive);
+              c.emissiveIntensity = 0.22;
+            }
+          }
+        }
+        return c;
+      };
+      obj.material = Array.isArray(obj.material)
+        ? obj.material.map(cloneMaterial)
+        : cloneMaterial(obj.material);
+    });
   }
 
   /**
@@ -432,7 +461,9 @@ export class Scenery {
       { name: 'tent', x: 10, z: 32, h: 7 },
     ];
     for (const t of tents) {
-      this.placeAt(t.name, c.x + t.x, c.z + t.z, t.h, complexYaw + this.random(t.x) * 0.3);
+      const tent = this.placeAt(t.name, c.x + t.x, c.z + t.z, t.h, complexYaw + this.random(t.x) * 0.3);
+      const isGreen = t.name === 'tentRoof';
+      this.tint(tent, isGreen ? 0x46c25a : 0xf2543f, isGreen ? 'green' : 'warm');
     }
 
     // 弧形大看台：内场一侧，正对赛道
@@ -440,6 +471,7 @@ export class Scenery {
     stand.position.set(c.x - 2, 0, c.z + 42);
     stand.rotation.y = Math.PI + complexYaw;
     stand.scale.setScalar(16 / AssetLoader.size('grandStandCoveredRound').y);
+    this.tint(stand, 0xe8453c, 'warm', 0x3a0804);
     this.group.add(stand);
   }
 
@@ -454,7 +486,8 @@ export class Scenery {
       { t: 0.74, name: 'grandStandAwning' as ModelName, h: 12 },
     ];
     for (const a of anchors) {
-      this.place(a.name, a.t, this.halfWidth + 13, a.h, { faceTrack: true });
+      const stand = this.place(a.name, a.t, this.halfWidth + 13, a.h, { faceTrack: true });
+      this.tint(stand, 0xe8453c, 'warm', 0x3a0804);
     }
   }
 
@@ -474,9 +507,10 @@ export class Scenery {
       if (r < 0.6) {
         const name: ModelName = this.random(i + 55) > 0.45 ? 'treeLarge' : 'treeSmall';
         const height = name === 'treeLarge' ? 7.5 : 5;
-        this.place(name, t, this.halfWidth + 5 + this.random(i + 21) * 4, height, {
+        const tree = this.place(name, t, this.halfWidth + 5 + this.random(i + 21) * 4, height, {
           yawExtra: this.random(i + 33) * Math.PI * 2,
         });
+        this.tint(tree, this.random(i + 91) > 0.5 ? 0x2e8f3c : 0x3aa84a, 'green');
         continue;
       }
 
@@ -489,9 +523,11 @@ export class Scenery {
       // 横幅塔 / 旗帜 / 广告牌：低频点缀
       const roll = this.random(i + 77);
       if (roll < 0.4) {
-        this.place('bannerTowerRed', t, this.halfWidth + 4, 12, { faceTrack: true });
+        const banner = this.place('bannerTowerRed', t, this.halfWidth + 4, 12, { faceTrack: true });
+        this.tint(banner, 0xff3b30, 'warm', 0x3a0804);
       } else if (roll < 0.7) {
-        this.place('flagRed', t, this.halfWidth + 3.2, 8, { faceTrack: true });
+        const flag = this.place('flagRed', t, this.halfWidth + 3.2, 8, { faceTrack: true });
+        this.tint(flag, 0xff7a1f, 'warm', 0x3a0804);
       } else {
         this.place('billboard', t, this.halfWidth + 6, 5, { faceTrack: true });
       }

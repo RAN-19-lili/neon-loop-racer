@@ -45,7 +45,7 @@ void main() {
   float patches = fbm(vWorldXZ * 0.012);
   // 中尺度细碎颗粒：近看有草叶质感
   float grain = valueNoise(vWorldXZ * 1.7);
-  vec3 base = uBaseColor * (0.86 + patches * 0.28);
+  vec3 base = uBaseColor * (0.82 + patches * 0.36); // 旧值 0.86 + 0.28：拉开深浅块面对比
   base *= 0.94 + grain * 0.12;
 
   // 点阵（原图形学考点）：fract 网格 + 距离场画圆 + smoothstep 抗锯齿
