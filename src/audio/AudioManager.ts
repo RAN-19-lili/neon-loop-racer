@@ -1,6 +1,6 @@
 /**
- * 轻量 WebAudio 音效/BGM：全部程序化合成，不加载音频资源。
- * 只在首次用户交互后 resume；浏览器拦截或无声卡时静默降级，不抛错。
+ * 轻量 WebAudio 音效/BGM：引擎用 OpenGameArt CC0 真实赛车 loop，
+ * 其余提示音/BGM 仍程序化合成。首次用户交互后 resume，音频失败时静默降级。
  */
 export class AudioManager {
   private ctx: AudioContext | null = null;
@@ -8,6 +8,8 @@ export class AudioManager {
   private engineOsc: OscillatorNode | null = null;
   private engineFilter: BiquadFilterNode | null = null;
   private engineGain: GainNode | null = null;
+  private engineSource: AudioBufferSourceNode | null = null;
+  private engineRealGain: GainNode | null = null;
   private driftGain: GainNode | null = null;
   private muted = false;
   private nextNoteTime = 0;
@@ -44,7 +46,7 @@ export class AudioManager {
       master.gain.value = this.muted ? 0 : 0.6;
       master.connect(ctx.destination);
 
-      // 引擎：锯齿波 + 低通，频率/音量随车速和油门变化
+      // 引擎合成兜底：真实 loop 加载失败时才用，避免音频拦截时无声崩坏
       const engineOsc = ctx.createOscillator();
       engineOsc.type = 'sawtooth';
       engineOsc.frequency.value = 62;
@@ -80,8 +82,34 @@ export class AudioManager {
       this.driftGain = driftGain;
       this.nextNoteTime = ctx.currentTime + 0.2;
       this.unlocked = true;
+      void this.loadEngineLoop(ctx, master);
     } catch {
       this.ctx = null;
+    }
+  }
+
+  /** 加载 OpenGameArt CC0 引擎 loop；失败时保持合成兜底，不抛错 */
+  private async loadEngineLoop(ctx: AudioContext, master: GainNode): Promise<void> {
+    try {
+      const url = `${import.meta.env.BASE_URL}audio/engine_loop.wav`;
+      const response = await fetch(url);
+      if (!response.ok) return;
+      const buffer = await ctx.decodeAudioData(await response.arrayBuffer());
+      if (this.ctx !== ctx) return;
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.loop = true;
+      source.playbackRate.value = 0.8;
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      source.connect(gain).connect(master);
+      source.start();
+      this.engineSource = source;
+      this.engineRealGain = gain;
+      // 真实 loop 接管后，合成兜底静音
+      this.engineGain?.gain.setTargetAtTime(0, ctx.currentTime, 0.05);
+    } catch {
+      // 音频被拦截/解码失败：保持锯齿波兜底
     }
   }
 
@@ -104,12 +132,24 @@ export class AudioManager {
     const active = !this.muted;
     const speedFactor = Math.min(1, speed / 45);
 
+    // 真实引擎 loop：playbackRate 随车速 0.8~1.6，音量随油门/氮气
+    const useReal = !!(this.engineSource && this.engineRealGain);
+    if (this.engineSource && this.engineRealGain) {
+      this.engineSource.playbackRate.setTargetAtTime(
+        0.8 + speedFactor * 0.8 + (nitro ? 0.1 : 0), now, 0.08,
+      );
+      this.engineRealGain.gain.setTargetAtTime(
+        active ? 0.14 + throttle * 0.14 + (nitro ? 0.08 : 0) : 0, now, 0.08,
+      );
+    }
     if (this.engineOsc && this.engineFilter && this.engineGain) {
       this.engineOsc.frequency.setTargetAtTime(
         62 + speedFactor * 240 + (nitro ? 45 : 0) + throttle * 25, now, 0.08,
       );
       this.engineFilter.frequency.setTargetAtTime(420 + speedFactor * 900, now, 0.1);
-      this.engineGain.gain.setTargetAtTime(active ? 0.025 + throttle * 0.035 + (nitro ? 0.02 : 0) : 0, now, 0.08);
+      this.engineGain.gain.setTargetAtTime(
+        active && !useReal ? 0.025 + throttle * 0.035 + (nitro ? 0.02 : 0) : 0, now, 0.08,
+      );
     }
     if (this.driftGain) {
       this.driftGain.gain.setTargetAtTime(active && drifting ? 0.035 : 0, now, 0.08);
