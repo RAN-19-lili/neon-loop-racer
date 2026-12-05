@@ -110,9 +110,9 @@ void main() {
   vec3 cloudShade = mix(vec3(0.52, 0.60, 0.72), vec3(1.0, 0.99, 0.96), sunFacing * shadow) * underLight;
   // 银边：云层向阳侧边缘受阳光穿透（forward scattering）
   float silver = pow(max(cosSun, 0.0), 6.0) * smoothstep(0.55, 0.72, lowD);
-  cloudShade += uSunColor * silver * 0.35;
-  // 高层薄云：更淡、偏冷，叠在底层之上
-  vec3 highShade = mix(vec3(0.72, 0.78, 0.86), vec3(1.0), sunFacing) * 0.92;
+  cloudShade += uSunColor * silver * 0.45; // 银边更亮，旧值 0.35
+  // 高层薄云：更淡、偏冷，叠在底层之上（压暗背光侧，拉开两层云层次）
+  vec3 highShade = mix(vec3(0.62, 0.70, 0.82), vec3(1.0), sunFacing) * 0.90;
 
   sky = mix(sky, highShade, highMask);
   sky = mix(sky, cloudShade, lowMask * 0.72); // 旧值 0.85：少遮一点蓝天

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Sky } from './Sky';
+import { Sky, TIME_PRESETS } from './Sky';
 import { EnvCapture } from './EnvCapture';
 import { PostPipeline } from '../effects/PostPipeline';
 
@@ -16,9 +16,10 @@ export class SceneCore {
   private readonly post: PostPipeline;
 
   constructor(private readonly container: HTMLElement) {
-    // 白天模式：雾略深，背景同步衔接（旧值：背景 0xaecbe0 / 雾 0xaecbd8 / 密度 0.0016）
-    this.scene.background = new THREE.Color(0xa6c2d8);
-    this.scene.fog = new THREE.FogExp2(0xa6c4d0, 0.0016);
+    // 白天模式：雾/背景与天空预设同源，切换时段时不会脱节
+    const env = TIME_PRESETS.day;
+    this.scene.background = new THREE.Color(env.background);
+    this.scene.fog = new THREE.FogExp2(env.fog, 0.0016);
 
     // 透视投影相机：fov / 宽高比 / 近远裁剪面
     this.camera = new THREE.PerspectiveCamera(
@@ -56,11 +57,12 @@ export class SceneCore {
   /** 半球光做环境补光，方向光做主光并投射动态阴影（白天：明亮自然光） */
   private setupLights(): void {
     // 任务 A 旧值：半球光 1.5 / 冷补光 0.45 / 轮廓光 0.35；主光暂留 3.0，先看预览再决定是否降到 2.7
-    const hemi = new THREE.HemisphereLight(0xd6ecff, 0x7e9485, 1.2);
+    const env = TIME_PRESETS.day;
+    const hemi = new THREE.HemisphereLight(env.hemiSky, env.hemiGround, 1.2);
     this.scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight(0xfff6e8, 3.0);
-    sun.position.set(70, 110, 40);
+    const sun = new THREE.DirectionalLight(env.sun, 3.0);
+    sun.position.set(...env.sunDir);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     sun.shadow.camera.left = -200;
