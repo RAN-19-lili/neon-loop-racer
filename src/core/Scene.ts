@@ -70,6 +70,15 @@ export class SceneCore {
     sun.shadow.camera.far = 400;
     sun.shadow.bias = -0.0004;
     this.scene.add(sun);
+
+    // 弱冷色补光：勾出背光侧轮廓，强度克制避免冲淡白天场景
+    const fill = new THREE.DirectionalLight(0x9fc4ff, 0.45);
+    fill.position.set(-70, 45, -60);
+    this.scene.add(fill);
+    // 反向轮廓光：与主光拉开角度，让车身从地面/背景里分离
+    const rim = new THREE.DirectionalLight(0xffe8c8, 0.35);
+    rim.position.set(-30, 25, 90);
+    this.scene.add(rim);
   }
 
   private handleResize = (): void => {
