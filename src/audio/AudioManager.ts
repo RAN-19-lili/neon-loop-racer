@@ -1,5 +1,5 @@
 /**
- * 轻量 WebAudio 音效/BGM：引擎用 OpenGameArt CC0 真实赛车 loop，
+ * 轻量 WebAudio 音效/BGM：引擎用 OpenGameArt CC0 真实赛车 loop_2（中低转速、音色更厚），
  * 其余提示音/BGM 仍程序化合成。首次用户交互后 resume，音频失败时静默降级。
  */
 export class AudioManager {
