@@ -212,8 +212,9 @@ export class Track {
     body.angularVelocity.set(0, 0, 0);
   }
 
-  /** 每帧推进 shader 时间，驱动流光动画 */
+  /** 每帧推进 shader 时间，驱动流光与草叶风动画 */
   update(dt: number): void {
     this.uniforms.uTime.value += dt;
+    this.scenery.update(dt);
   }
 }
