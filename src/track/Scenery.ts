@@ -28,6 +28,8 @@ export class Scenery {
   readonly group = new THREE.Group();
   private readonly track: Track;
   private readonly center = new THREE.Vector3(); // 赛道围合中心（内场锚点）
+  private readonly flags: THREE.Group[] = [];
+  private time = 0;
   private groundUniforms = {
     // 白天草地：饱和青绿底 + 更亮的点阵，经 ACES 后保持明快但不发白（旧值 0x6f9e78 / 0x9cc4a5）
     uBaseColor: { value: new THREE.Color(0x57a35f) },
@@ -60,9 +62,13 @@ export class Scenery {
     // 用户要求移除横跨赛道的灰色拱门，已删除隧道拱门
   }
 
-  /** 每帧推进草叶风动画时间（由 Track.update 调用，不碰 Game 玩法逻辑） */
+  /** 每帧推进草叶风与旗帜摆动（由 Track.update 调用，不碰 Game 玩法逻辑） */
   update(dt: number): void {
+    this.time += dt;
     this.grassUniforms.uTime.value += dt;
+    for (let i = 0; i < this.flags.length; i++) {
+      this.flags[i].rotation.z = Math.sin(this.time * 2.2 + i * 0.7) * 0.06;
+    }
   }
 
   private get halfWidth(): number {
@@ -140,7 +146,13 @@ export class Scenery {
    * 给单个摆件提饱和：只改克隆出来的材质，不改共享模板与摆放位置。
    * mode='green' 只染绿色系（树叶），'warm' 只染红橙色系（横幅/座席/帐篷）。
    */
-  private tint(group: THREE.Group, color: number, mode: 'green' | 'warm', emissive = 0x000000): void {
+  private tint(
+    group: THREE.Group,
+    color: number,
+    mode: 'green' | 'warm',
+    emissive = 0x000000,
+    emissiveIntensity = 0.22,
+  ): void {
     group.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh)) return;
       const cloneMaterial = (mat: THREE.Material): THREE.Material => {
@@ -153,7 +165,7 @@ export class Scenery {
             c.color.setHex(color);
             if (emissive !== 0x000000) {
               c.emissive.setHex(emissive);
-              c.emissiveIntensity = 0.22;
+              c.emissiveIntensity = emissiveIntensity;
             }
           }
         }
@@ -469,9 +481,10 @@ export class Scenery {
     // 弧形大看台：内场一侧，正对赛道
     const stand = AssetLoader.get('grandStandCoveredRound');
     stand.position.set(c.x - 2, 0, c.z + 42);
-    stand.rotation.y = Math.PI + complexYaw;
+    // 朝向赛道围合中心，避免弧形看台背对赛道
+    stand.rotation.y = Math.atan2(-(c.x - stand.position.x), -(c.z - stand.position.z));
     stand.scale.setScalar(16 / AssetLoader.size('grandStandCoveredRound').y);
-    this.tint(stand, 0xe8453c, 'warm', 0x3a0804);
+    this.tint(stand, 0xe8453c, 'warm', 0x3a0804, 0.35);
     this.group.add(stand);
   }
 
@@ -487,7 +500,7 @@ export class Scenery {
     ];
     for (const a of anchors) {
       const stand = this.place(a.name, a.t, this.halfWidth + 13, a.h, { faceTrack: true });
-      this.tint(stand, 0xe8453c, 'warm', 0x3a0804);
+      this.tint(stand, 0xe8453c, 'warm', 0x3a0804, 0.35);
     }
   }
 
@@ -503,8 +516,8 @@ export class Scenery {
       const t = i / count;
       const r = this.random(i + 101);
 
-      // 树：外圈约 60% 位置，左右交替，成排感
-      if (r < 0.6) {
+      // 树：外圈约 54% 位置，留出更明显的疏密与空白
+      if (r < 0.54) {
         const name: ModelName = this.random(i + 55) > 0.45 ? 'treeLarge' : 'treeSmall';
         const height = name === 'treeLarge' ? 7.5 : 5;
         const tree = this.place(name, t, this.halfWidth + 5 + this.random(i + 21) * 4, height, {
@@ -514,9 +527,21 @@ export class Scenery {
         continue;
       }
 
-      // 灯柱：贴路外侧
+      // 灯柱：贴路外侧，柱顶加自发光灯泡；少量灯柱补真实点光，控制光源数量
       if (r < 0.78) {
-        this.place('lightPostModern', t, this.halfWidth + 2.4, 7, { faceTrack: true });
+        const post = this.place('lightPostModern', t, this.halfWidth + 2.4, 7, { faceTrack: true });
+        const lampY = AssetLoader.size('lightPostModern').y;
+        const bulb = new THREE.Mesh(
+          new THREE.SphereGeometry(0.18, 8, 6),
+          new THREE.MeshBasicMaterial({ color: 0xffe6a8, toneMapped: false }),
+        );
+        bulb.position.y = lampY;
+        post.add(bulb);
+        if (i % 6 === 0) {
+          const lamp = new THREE.PointLight(0xffd9a0, 0.45, 18, 2);
+          lamp.position.y = lampY - 0.2;
+          post.add(lamp);
+        }
         continue;
       }
 
@@ -528,8 +553,11 @@ export class Scenery {
       } else if (roll < 0.7) {
         const flag = this.place('flagRed', t, this.halfWidth + 3.2, 8, { faceTrack: true });
         this.tint(flag, 0xff7a1f, 'warm', 0x3a0804);
+        this.flags.push(flag);
       } else {
-        this.place('billboard', t, this.halfWidth + 6, 5, { faceTrack: true });
+        const billboard = this.place('billboard', t, this.halfWidth + 6, 5, { faceTrack: true });
+        const palette = [0xff4d6d, 0xffb429, 0xff7a1f];
+        this.tint(billboard, palette[i % palette.length], 'warm');
       }
     }
   }
