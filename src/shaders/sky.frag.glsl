@@ -71,12 +71,12 @@ void main() {
 
   // ---- 大气渐变：地平线浅蓝白 → 天顶深蓝（高空更饱和，低空过渡更柔） ----
   float h = clamp(up, 0.0, 1.0);
-  vec3 lowerSky = mix(uHorizon, uZenith, pow(h, 0.55));
+  vec3 lowerSky = mix(uHorizon, uZenith, pow(h, 0.35)); // 旧值 0.55：让蓝色下探到更低仰角
   vec3 zenithDeep = uZenith * 0.72; // 天顶更深，形成自然的臭氧层吸收感
   vec3 sky = mix(lowerSky, zenithDeep, smoothstep(0.45, 1.0, h) * 0.55);
 
   // ---- 瑞利散射：太阳附近整体提亮，低空散射更强（贴近地平线偏暖） ----
-  float rayleigh = 0.12 * (1.0 + cosSun * cosSun);
+  float rayleigh = 0.08 * (1.0 + cosSun * cosSun); // 旧值 0.12：减少全天空暖白散射，保留蓝色
   sky += uSunColor * rayleigh * smoothstep(-0.1, 0.7, up);
 
   // ---- Mie 前向散射：太阳周围光晕（白天更柔和） ----
@@ -115,11 +115,11 @@ void main() {
   vec3 highShade = mix(vec3(0.72, 0.78, 0.86), vec3(1.0), sunFacing) * 0.92;
 
   sky = mix(sky, highShade, highMask);
-  sky = mix(sky, cloudShade, lowMask * 0.85);
+  sky = mix(sky, cloudShade, lowMask * 0.72); // 旧值 0.85：少遮一点蓝天
 
   // ---- 地平线辉光带：贴地面一道浅色雾光，衔接场景雾 ----
   float horizon = exp(-pow(up * 11.0, 2.0));
-  sky += uHorizon * horizon * 0.25;
+  sky += uHorizon * horizon * 0.15; // 压白第二批：旧值 0.25，减弱地平线灰白辉光
 
   // ---- 地平线以下：过渡到与雾一致的地面色 ----
   float below = smoothstep(0.0, -0.12, up);

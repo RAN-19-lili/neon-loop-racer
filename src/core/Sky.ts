@@ -28,11 +28,11 @@ export class Sky {
       uTime: { value: 0 },
       // 与 Scene 主光方向一致（70,110,40），归一化后指向太阳
       uSunDir: { value: new THREE.Vector3(70, 110, 40).normalize() },
-      // 白天：饱和蓝天顶 + 浅蓝白地平线 + 暖白太阳
-      uZenith: { value: new THREE.Color(0x3f8fd8) },
-      uHorizon: { value: new THREE.Color(0xbfe0f5) },
+      // 白天：饱和蓝天顶 + 浅蓝白地平线 + 暖白太阳（旧值：0x3f8fd8 / 0xbfe0f5；本轮二次压蓝：0x2f6fb8 / 0xbcd9ec）
+      uZenith: { value: new THREE.Color(0x1f5fa5) },
+      uHorizon: { value: new THREE.Color(0x9ec8e6) },
       uSunColor: { value: new THREE.Color(0xfff4d6) },
-      uGround: { value: new THREE.Color(0x9db8c4) }, // 与白天雾同色，地平线无缝衔接
+      uGround: { value: new THREE.Color(0x8fa9b6) }, // 地平线以下远处地面色，与雾同色系
     };
 
     const material = new THREE.ShaderMaterial({
