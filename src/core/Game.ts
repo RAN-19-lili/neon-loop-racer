@@ -232,8 +232,16 @@ export class Game {
       this.vehicle.update(dt);
       this.world.step(1 / 60, dt, 3);
       this.vehicle.syncMesh(dt);
-      if (this.state === 'racing' && (this.vehicle.nitroTime > 0 || this.vehicle.boostTime > 0)) {
-        this.emitExhaustSparks();
+      if (this.state === 'racing') {
+        const hardTurn = driveInput !== null && (
+          driveInput.handbrake || (Math.abs(driveInput.steer) > 0.55 && this.vehicle.speed > 14)
+        );
+        if (hardTurn || (this.vehicle.speed > 28 && Math.random() < 0.35)) {
+          this.emitWheelDust(hardTurn);
+        }
+        if (this.vehicle.nitroTime > 0 || this.vehicle.boostTime > 0) {
+          this.emitExhaustSparks();
+        }
       }
     }
 
@@ -415,6 +423,20 @@ export class Game {
       this.trackItems.spawnPickupForLap(this.lap);
     }
     this.lastProgress = progress;
+  }
+
+  /** 轮胎扬尘：后轮贴地扩散，漂移/高速时更明显，纯视觉不参与物理 */
+  private emitWheelDust(heavy: boolean): void {
+    const mesh = this.vehicle.mesh;
+    const back = new THREE.Vector3(0, 0, 1).applyEuler(mesh.rotation).normalize();
+    const groundY = -GAME_CONFIG.vehicle.rideHeight + 0.18;
+    for (const x of [-0.72, 0.72]) {
+      const origin = new THREE.Vector3(x, groundY, 1.9)
+        .applyEuler(mesh.rotation).add(mesh.position);
+      this.particles.emitDust(
+        origin, back, heavy ? 3 : 1, 0x8f8678, 1.5 + this.vehicle.speed * 0.025,
+      );
+    }
   }
 
   /** 车尾红橙火星：纯视觉，跟随车体朝向，不参与物理 */
