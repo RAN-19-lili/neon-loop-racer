@@ -9,6 +9,13 @@ varying vec2 vUv;
 varying vec3 vWorldPos;
 varying vec3 vNormal;
 
+// 轻量哈希：程序化沥青颗粒，不用 fbm 避免片元开销
+float hash21(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+
 void main() {
   // 流光：静态纵向纹理带。白天沥青为视觉主体，底层不随时间流动，
   // 避免拼块贴合处透出时出现"道路闪烁"（uTime 仍保留在 uniforms 作考点）。
@@ -27,6 +34,12 @@ void main() {
   float diffuse = max(dot(normal, normalize(vec3(0.4, 1.0, 0.3))), 0.0);
 
   vec3 color = uBaseColor;
+  // 沥青颗粒：细密噪点打散平涂感
+  float grain = hash21(floor(vWorldPos.xz * 3.0)) - 0.5;
+  color *= 1.0 + grain * 0.10;
+  // 淡胎痕：沿行车方向的两道深色带，模拟常被碾压的车辙
+  float rut = exp(-pow((vUv.x - 0.32) * 14.0, 2.0)) + exp(-pow((vUv.x - 0.68) * 14.0, 2.0));
+  color *= 1.0 - rut * 0.06;
   color += uFlowColor * flow * 0.15;
   color += vec3(0.25, 0.9, 1.0) * fresnel * 0.25;
   color += vec3(0.7, 0.8, 1.0) * centerLine * 0.12;

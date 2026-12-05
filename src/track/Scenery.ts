@@ -299,11 +299,27 @@ export class Scenery {
     // 每个 side 独立按 i 奇偶交替，奇数 count 时红色比白色多一个
     const redCount = 2 * Math.ceil(count / 2);
     const whiteCount = 2 * Math.floor(count / 2);
+    // 克隆材质提亮红白对比（不影响共享模板，避免改到别的 Kenney 摆件）
+    const brighten = (mat: THREE.Material | THREE.Material[], color: number, emissive: number) => {
+      const list = Array.isArray(mat) ? mat : [mat];
+      return list.map((m) => {
+        const c = (m as THREE.MeshStandardMaterial).clone();
+        if (c instanceof THREE.MeshStandardMaterial) {
+          c.color.setHex(color);
+          c.emissive.setHex(emissive);
+          c.emissiveIntensity = 0.35;
+          c.roughness = 0.6;
+        }
+        return c;
+      });
+    };
+    const redMat = brighten(redTemplate.material, 0xe8453c, 0x5a1008);
+    const whiteMat = brighten(whiteTemplate.material, 0xf5f7f8, 0x203038);
     const redMesh = new THREE.InstancedMesh(
-      redTemplate.geometry, redTemplate.material, redCount,
+      redTemplate.geometry, redMat.length === 1 ? redMat[0] : redMat, redCount,
     );
     const whiteMesh = new THREE.InstancedMesh(
-      whiteTemplate.geometry, whiteTemplate.material, whiteCount,
+      whiteTemplate.geometry, whiteMat.length === 1 ? whiteMat[0] : whiteMat, whiteCount,
     );
     const dummy = new THREE.Object3D();
     let ri = 0;
