@@ -5,6 +5,7 @@ import { CameraRig } from './CameraRig';
 import { SceneCore } from './Scene';
 import { Track } from '../track/Track';
 import { TrackItems, type TrackItemEvent } from '../track/TrackItems';
+import { VisualParticles } from '../effects/Particles';
 import { Vehicle, type DriveInput } from '../vehicle/Vehicle';
 import { RivalField } from '../ai/Rival';
 import { formatTime, UI } from '../ui/UI';
@@ -27,6 +28,7 @@ export class Game {
   private readonly trackItems: TrackItems;
   private readonly vehicle: Vehicle;
   private readonly rivals: RivalField;
+  private readonly particles: VisualParticles;
   private readonly ui: UI;
   private readonly multiplayer = new Multiplayer();
   private readonly remoteCars: RemoteCars;
@@ -79,6 +81,9 @@ export class Game {
     this.vehicle.syncMesh(0);
     this.core.scene.add(this.vehicle.mesh);
     this.vehicle.attachSkidMarks(this.core.scene);
+
+    this.particles = new VisualParticles();
+    this.core.scene.add(this.particles.points);
 
     this.rivals = new RivalField(this.track, this.core.scene, this.world);
 
@@ -160,6 +165,7 @@ export class Game {
   private update(dt: number): void {
     this.track.update(dt);
     this.core.sky.update(dt, this.core.camera.position);
+    this.particles.update(dt);
 
     // 俯视观察模式：只接管相机，玩法逻辑不推进
     if (this.spectator) {
@@ -214,6 +220,9 @@ export class Game {
       this.vehicle.update(dt);
       this.world.step(1 / 60, dt, 3);
       this.vehicle.syncMesh(dt);
+      if (this.state === 'racing' && (this.vehicle.nitroTime > 0 || this.vehicle.boostTime > 0)) {
+        this.emitExhaustSparks();
+      }
     }
 
     if (this.state === 'racing') {
@@ -385,6 +394,22 @@ export class Game {
     this.lastProgress = progress;
   }
 
+  /** 车尾青蓝火星：纯视觉，跟随车体朝向，不参与物理 */
+  private emitExhaustSparks(): void {
+    const mesh = this.vehicle.mesh;
+    const nitro = this.vehicle.nitroTime > 0;
+    const back = new THREE.Vector3(0, 0, 1).applyEuler(mesh.rotation).normalize();
+    for (const x of [-0.42, 0.42]) {
+      const origin = new THREE.Vector3(x, 0.16, 2.45)
+        .applyEuler(mesh.rotation).add(mesh.position);
+      this.particles.emitSparks(
+        origin, back, nitro ? 2 : 1,
+        nitro ? 0x00e5ff : 0x5effc4,
+        8 + this.vehicle.speed * 0.12,
+      );
+    }
+  }
+
   /** 处理加速带 / 氮气道具交互 */
   private handleTrackItems(dt: number): void {
     const playerT = this.track.getProgress(this.vehicle.mesh.position);
@@ -392,8 +417,12 @@ export class Game {
     for (const event of events) {
       if (event.type === 'boost') {
         this.vehicle.triggerBoostPad();
+        this.particles.emitBurst(event.position, 14, 0x18f0ff);
+        this.particles.emitBurst(event.position, 8, 0xffffff);
         this.ui.showToast('加速带！速度提升');
       } else if (event.type === 'pickup') {
+        this.particles.emitBurst(event.position, 22, 0xffd45a);
+        this.particles.emitBurst(event.position, 14, 0x8ffcff);
         if (this.vehicle.addNitro()) {
           this.ui.showToast('拾取氮气！按空格释放');
         } else {
@@ -480,6 +509,7 @@ export class Game {
     this.core.renderer.shadowMap.enabled = high;
     this.core.renderer.setPixelRatio(high ? Math.min(window.devicePixelRatio, 1.5) : 1);
     this.core.setBloomEnabled(high);
+    this.particles.setEnabled(high);
   }
 
   private resetRace(): void {
@@ -494,6 +524,7 @@ export class Game {
     this.lastCountdownShown = Number.NaN;
     this.rivals.reset();
     this.trackItems.reset();
+    this.particles.reset();
   }
 
   private loadBest(): number | null {

@@ -20,6 +20,20 @@ const IDLE_INPUT: DriveInput = {
   throttle: 0, brake: 0, steer: 0, handbrake: false, nitro: false,
 };
 
+// 青蓝科技焰配色：氮气强焰偏青蓝，加速带弱焰偏青绿；与车身霓虹 0x00e5ff 同色系
+const FLAME_COLORS = {
+  nitro: {
+    inner: new THREE.Color(0xd9ffff),
+    mid: new THREE.Color(0x00d9ff),
+    outer: new THREE.Color(0x5940e6),
+  },
+  boost: {
+    inner: new THREE.Color(0xd9fff2),
+    mid: new THREE.Color(0x1affa8),
+    outer: new THREE.Color(0x3380ff),
+  },
+};
+
 /**
  * 低模赛车：刚体 + 简化驾驶模型。
  * 用 linearFactor / angularFactor 锁住翻车与竖直位移，
@@ -178,13 +192,17 @@ export class Vehicle {
     }
 
     // 氮气尾焰：车尾 +Z 方向两团锥体，尖端朝后，默认隐藏。
-    // 用自定义火焰 shader：噪声扰动的火舌 + 白热→橙→红渐变（图形学考点），
-    // 外焰 uHot=0（炽红）、内芯 uHot=1（白热），AdditiveBlending 叠加出高温喷焰。
+    // 自写火焰 shader：噪声火舌 + 白青芯→中青→蓝紫外焰（图形学考点），
+    // 外焰 uHot=0、内芯 uHot=1；uPower 区分氮气强焰/加速带弱焰。
     const makeFlame = (radius: number, length: number, hot: number) => {
       const uniforms = {
         uTime: { value: 0 },
         uStretch: { value: 1 },
         uHot: { value: hot },
+        uPower: { value: 1 },
+        uInnerColor: { value: FLAME_COLORS.nitro.inner.clone() },
+        uMidColor: { value: FLAME_COLORS.nitro.mid.clone() },
+        uOuterColor: { value: FLAME_COLORS.nitro.outer.clone() },
       };
       const mat = new THREE.ShaderMaterial({
         vertexShader: flameVertex,
@@ -367,18 +385,28 @@ export class Vehicle {
     this.updateSkidMarks(dt, steerAngle);
   }
 
-  /** 氮气尾焰：氮气/加速带激活时显现，shader 时间推进 + 速度/闪烁拉伸 */
+  /** 氮气尾焰：氮气强青蓝焰 / 加速带短青绿焰，只改视觉表现不碰推力 */
   private updateFlames(dt: number): void {
     this.flameTime += dt;
-    const active = this.nitroTime > 0 || this.boostTime > 0;
+    const nitroActive = this.nitroTime > 0;
+    const active = nitroActive || this.boostTime > 0;
+    // 氮气优先：两者同时触发时用强焰
+    const style = nitroActive ? FLAME_COLORS.nitro : FLAME_COLORS.boost;
+    const baseStretch = nitroActive ? 2.2 : 1.4;
+    const power = nitroActive ? 1.0 : 0.72;
     for (let i = 0; i < this.flames.length; i++) {
       const flame = this.flames[i];
       flame.visible = active;
       if (!active) continue;
       const mat = flame.material as THREE.ShaderMaterial;
       mat.uniforms.uTime.value = this.flameTime + i * 1.7; // 每团不同相位，避免同步
+      const pulse = 0.92 + Math.sin(this.flameTime * 22 + i * 1.7) * 0.08;
       const flicker = 0.78 + Math.random() * 0.42;
-      mat.uniforms.uStretch.value = flicker * (1 + this.speed * 0.011);
+      mat.uniforms.uStretch.value = baseStretch * flicker * pulse * (1 + this.speed * 0.011);
+      mat.uniforms.uPower.value = power;
+      mat.uniforms.uInnerColor.value.copy(style.inner);
+      mat.uniforms.uMidColor.value.copy(style.mid);
+      mat.uniforms.uOuterColor.value.copy(style.outer);
     }
   }
 
