@@ -267,7 +267,12 @@ export class Game {
       this.updateMiniMap();
     }
 
-    this.rig.update(this.vehicle.mesh, dt, this.vehicle.speed);
+    this.rig.update(this.vehicle.mesh, dt, this.vehicle.speed, {
+      steer: driveInput?.steer ?? 0,
+      handbrake: driveInput?.handbrake ?? false,
+      nitro: this.vehicle.nitroTime > 0,
+      boost: this.vehicle.boostTime > 0,
+    });
 
     // 音频只挂现有事件与输入状态，不参与玩法判定
     const nitroActive = this.vehicle.nitroTime > 0;
