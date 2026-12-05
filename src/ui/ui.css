@@ -703,7 +703,10 @@ button:active {
   50%      { box-shadow: 0 0 14px #ff6a3d, 0 0 26px rgba(255, 194, 26, 0.85); }
 }
 
-/* 结算面板：卡片分层入场 */
+/* 结算面板：卡片分层入场 + 更厚的浮起阴影 */
+#result .panel {
+  box-shadow: 0 28px 80px rgba(0, 10, 30, 0.62), 0 0 52px rgba(0, 229, 255, 0.22);
+}
 #result .panel-body,
 #resultBody {
   animation: result-in 0.45s ease-out 0.1s both;
