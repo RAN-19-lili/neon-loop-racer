@@ -1,10 +1,10 @@
-// 氮气尾焰 · 片元着色器（科技青蓝焰）
-// 图形学考点：程序化火焰颜色渐变（白青芯 → 中青 → 蓝紫外焰）、
+// 氮气尾焰 · 片元着色器（红橙焰）
+// 图形学考点：程序化火焰颜色渐变（白热芯 → 橙黄 → 炽红）、
 // 噪声打断边缘让火焰不规则，AdditiveBlending 叠加出高温发光感。
 precision highp float;
 
 uniform float uTime;
-uniform float uHot;      // 0=外焰，1=白青内芯
+uniform float uHot;      // 0=外焰，1=白热内芯
 uniform float uPower;    // 氮气 1.0 / 加速带 0.7
 uniform vec3 uInnerColor;
 uniform vec3 uMidColor;
@@ -21,7 +21,7 @@ float hash21(vec2 p) {
 void main() {
   float h = vHeight;
 
-  // 三层青蓝焰：根部白青 → 中段青 → 尖端蓝紫（旧版为白热→橙→红）
+  // 三层红橙焰：根部白热 → 中段橙黄 → 尖端炽红
   vec3 color = mix(uInnerColor, uMidColor, smoothstep(0.04, 0.42, h));
   color = mix(color, uOuterColor, smoothstep(0.42, 0.98, h));
 

@@ -20,17 +20,17 @@ const IDLE_INPUT: DriveInput = {
   throttle: 0, brake: 0, steer: 0, handbrake: false, nitro: false,
 };
 
-// 青蓝科技焰配色：氮气强焰偏青蓝，加速带弱焰偏青绿；与车身霓虹 0x00e5ff 同色系
+// 红橙焰配色：氮气强焰白热芯→橙黄→炽红；加速带弱焰偏橙红（车身青色霓虹保留不动）
 const FLAME_COLORS = {
   nitro: {
-    inner: new THREE.Color(0xd9ffff),
-    mid: new THREE.Color(0x00d9ff),
-    outer: new THREE.Color(0x5940e6),
+    inner: new THREE.Color(0xfff3e2),
+    mid: new THREE.Color(0xff7a16),
+    outer: new THREE.Color(0xd8130a),
   },
   boost: {
-    inner: new THREE.Color(0xd9fff2),
-    mid: new THREE.Color(0x1affa8),
-    outer: new THREE.Color(0x3380ff),
+    inner: new THREE.Color(0xffecd8),
+    mid: new THREE.Color(0xff8c2e),
+    outer: new THREE.Color(0xe03410),
   },
 };
 
@@ -180,7 +180,7 @@ export class Vehicle {
     }
 
     // 氮气尾焰：车尾 +Z 方向两团锥体，尖端朝后，默认隐藏。
-    // 自写火焰 shader：噪声火舌 + 白青芯→中青→蓝紫外焰（图形学考点），
+    // 自写火焰 shader：噪声火舌 + 白热芯→橙黄→炽红（图形学考点），
     // 外焰 uHot=0、内芯 uHot=1；uPower 区分氮气强焰/加速带弱焰。
     const makeFlame = (radius: number, length: number, hot: number) => {
       const uniforms = {
@@ -373,7 +373,7 @@ export class Vehicle {
     this.updateSkidMarks(dt, steerAngle);
   }
 
-  /** 氮气尾焰：氮气强青蓝焰 / 加速带短青绿焰，只改视觉表现不碰推力 */
+  /** 氮气尾焰：氮气强红橙焰 / 加速带短橙红焰，只改视觉表现不碰推力 */
   private updateFlames(dt: number): void {
     this.flameTime += dt;
     const nitroActive = this.nitroTime > 0;

@@ -394,7 +394,7 @@ export class Game {
     this.lastProgress = progress;
   }
 
-  /** 车尾青蓝火星：纯视觉，跟随车体朝向，不参与物理 */
+  /** 车尾红橙火星：纯视觉，跟随车体朝向，不参与物理 */
   private emitExhaustSparks(): void {
     const mesh = this.vehicle.mesh;
     const nitro = this.vehicle.nitroTime > 0;
@@ -404,7 +404,7 @@ export class Game {
         .applyEuler(mesh.rotation).add(mesh.position);
       this.particles.emitSparks(
         origin, back, nitro ? 2 : 1,
-        nitro ? 0x00e5ff : 0x5effc4,
+        nitro ? 0xffb35e : 0xff8a3a,
         8 + this.vehicle.speed * 0.12,
       );
     }
@@ -417,7 +417,7 @@ export class Game {
     for (const event of events) {
       if (event.type === 'boost') {
         this.vehicle.triggerBoostPad();
-        this.particles.emitBurst(event.position, 14, 0x18f0ff);
+        this.particles.emitBurst(event.position, 14, 0xffd9a8);
         this.particles.emitBurst(event.position, 8, 0xffffff);
         this.ui.showToast('加速带！速度提升');
       } else if (event.type === 'pickup') {
