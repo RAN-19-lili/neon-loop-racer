@@ -21,33 +21,33 @@ export interface DifficultyPreset {
 export const DIFFICULTIES: Record<AiDifficulty, DifficultyPreset> = {
   rookie: {
     label: '新手',
-    desc: 'AI 均速约 80km/h，入弯较稳，适合熟悉赛道',
-    baseSpeed: 24,
+    desc: 'AI 提速更稳，入弯少减速，适合熟悉赛道',
+    baseSpeed: 27, // 旧值 24
     skillSpread: 0.22,
-    cornerSkill: 0.5,
-    cornerPenalty: 0.19, // 弯道减速占基准速度比例（越大越慢）
-    lapSpeedUp: 0.4,
-    reaction: 0.9,
+    cornerSkill: 0.58, // 旧值 0.50
+    cornerPenalty: 0.15, // 旧值 0.19，弯道减速占基准速度比例（越大越慢）
+    lapSpeedUp: 0.5, // 旧值 0.4
+    reaction: 1.0, // 旧值 0.9
   },
   normal: {
     label: '入门',
-    desc: 'AI 均速约 105km/h，正常减速过弯，势均力敌',
-    baseSpeed: 31,
+    desc: 'AI 攻弯更积极，速度势均力敌',
+    baseSpeed: 34, // 旧值 31
     skillSpread: 0.16,
-    cornerSkill: 0.78,
-    cornerPenalty: 0.12,
-    lapSpeedUp: 0.6,
-    reaction: 1.1,
+    cornerSkill: 0.84, // 旧值 0.78
+    cornerPenalty: 0.09, // 旧值 0.12
+    lapSpeedUp: 0.7, // 旧值 0.6
+    reaction: 1.2, // 旧值 1.1
   },
   pro: {
     label: '职业',
-    desc: 'AI 均速约 133km/h，高速攻弯、主动封线，挑战极限',
-    baseSpeed: 38.5,
+    desc: 'AI 高速攻弯、主动封线，保留超车空间',
+    baseSpeed: 40.5, // 旧值 38.5，玩家极速 42，不压太多
     skillSpread: 0.10,
-    cornerSkill: 0.97,
-    cornerPenalty: 0.075,
-    lapSpeedUp: 0.9,
-    reaction: 1.45,
+    cornerSkill: 1.00, // 旧值 0.97
+    cornerPenalty: 0.06, // 旧值 0.075
+    lapSpeedUp: 1.0, // 旧值 0.9
+    reaction: 1.55, // 旧值 1.45
   },
 };
 
