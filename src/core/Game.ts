@@ -56,6 +56,11 @@ export class Game {
   private lastNitroActive = false;
   /** 软墙接触边沿：只在第一次撞路障时骤降速与提示，避免每帧重复惩罚 */
   private barrierTouching = false;
+  /** 已完赛 AI 计数：结算名次按冲线先后，不按圈内进度 */
+  private aiFinishCount = 0;
+  private readonly aiFinishedFlags: boolean[] = Array.from(
+    { length: GAME_CONFIG.ai.count }, () => false,
+  );
   /** 把进度差环绕到 [-0.5, 0.5]，避免 0.99→0.01 被当成 -0.98 */
   private wrapDelta(d: number): number {
     let x = d;
@@ -205,6 +210,7 @@ export class Game {
         else this.audio.playCountdownGo();
         this.ui.showCountdown(shown > 0 ? String(shown) : 'GO!');
       }
+
       if (this.countdown <= 0) {
         this.state = 'racing';
         this.ui.hideCountdown();
@@ -215,6 +221,9 @@ export class Game {
         this.lastProgress = this.track.getProgress(this.vehicle.mesh.position);
         this.lapDistance = 0;
         this.ui.showLapFlash(1);
+        // 开局自动送一次起步喷：按空格释放（复用氮气充能与触发逻辑）
+        this.vehicle.addNitro();
+        this.ui.showToast('起步喷已就位，按空格释放');
         // 第一圈掉落一个氮气道具
         this.trackItems.spawnPickupForLap(1);
       }
@@ -228,6 +237,13 @@ export class Game {
       this.vehicle.setInput(driveInput);
       this.raceTime += dt;
       this.rivals.update(dt, { progress: this.playerProgress, lane: 0 });
+      // 记录 AI 冲线边沿：结算时玩家只应排在已冲线车辆之后
+      for (let i = 0; i < this.rivals.rivals.length; i++) {
+        if (this.rivals.rivals[i].finished && !this.aiFinishedFlags[i]) {
+          this.aiFinishedFlags[i] = true;
+          this.aiFinishCount++;
+        }
+      }
     }
 
     if (active) {
@@ -367,6 +383,16 @@ export class Game {
     ];
     const sorted = [...all].sort((a, b) => b - a);
     return sorted.indexOf(this.playerProgress) + 1;
+  }
+
+  /**
+   * 结算名次：玩家冲线瞬间，只统计已经冲线的 AI / 联机玩家。
+   * 未完赛车辆进度再高也排在玩家之后，避免玩家 lap=4 时被误判第一。
+   */
+  private calculateFinishRank(): number {
+    const finishedPeers = [...this.multiplayer.peers.values()]
+      .filter((p) => p.progress >= GAME_CONFIG.totalLaps).length;
+    return this.aiFinishCount + finishedPeers + 1;
   }
 
   /** 当前同场总车数：AI + 联机玩家 + 自己 */
@@ -522,7 +548,7 @@ export class Game {
     this.state = 'finished';
     this.vehicle.stop();
     this.audio.playFinish();
-    const rank = this.calculateRank();
+    const rank = this.calculateFinishRank();
     const totalRacers = this.totalRacers;
     this.ui.showResult({
       totalTime: this.raceTime,
@@ -614,6 +640,8 @@ export class Game {
     this.particles.reset();
     this.lastNitroActive = false;
     this.barrierTouching = false;
+    this.aiFinishCount = 0;
+    this.aiFinishedFlags.fill(false);
   }
 
   private loadBest(): number | null {
