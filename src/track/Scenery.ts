@@ -532,9 +532,11 @@ export class Scenery {
         const post = this.place('lightPostModern', t, this.halfWidth + 2.4, 7, { faceTrack: true });
         const lampY = AssetLoader.size('lightPostModern').y;
         const bulb = new THREE.Mesh(
-          new THREE.SphereGeometry(0.18, 8, 6),
-          new THREE.MeshBasicMaterial({ color: 0xffe6a8, toneMapped: false }),
+          new THREE.SphereGeometry(0.12, 8, 6),
+          new THREE.MeshBasicMaterial({ color: 0xe8f6ff, toneMapped: false }),
         );
+        // post 被整体缩放到 7m，灯泡要反向缩放，保持世界半径约 0.12m
+        bulb.scale.setScalar(1 / post.scale.x);
         bulb.position.y = lampY;
         post.add(bulb);
         if (i % 6 === 0) {
