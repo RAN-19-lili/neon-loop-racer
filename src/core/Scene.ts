@@ -16,9 +16,9 @@ export class SceneCore {
   private readonly post: PostPipeline;
 
   constructor(private readonly container: HTMLElement) {
-    // 白天模式：浅蓝雾与背景，配合天空穹顶；降低雾密度让远处场景清晰可见
-    this.scene.background = new THREE.Color(0xbfe0f5);
-    this.scene.fog = new THREE.FogExp2(0xbdd8e6, 0.0022);
+    // 白天模式：浅蓝雾与背景，配合天空穹顶；压白第一批旧值：背景 0xbfe0f5 / 雾 0xbdd8e6 / 密度 0.0022
+    this.scene.background = new THREE.Color(0xaecbe0);
+    this.scene.fog = new THREE.FogExp2(0xaecbd8, 0.0016);
 
     // 透视投影相机：fov / 宽高比 / 近远裁剪面
     this.camera = new THREE.PerspectiveCamera(
@@ -37,7 +37,7 @@ export class SceneCore {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     this.renderer.setSize(container.clientWidth, container.clientHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.45; // 白天提亮场景
+    this.renderer.toneMappingExposure = 1.20; // 压白第一批：旧值 1.45
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(this.renderer.domElement);
@@ -55,10 +55,11 @@ export class SceneCore {
 
   /** 半球光做环境补光，方向光做主光并投射动态阴影（白天：明亮自然光） */
   private setupLights(): void {
-    const hemi = new THREE.HemisphereLight(0xd6ecff, 0x8fa496, 2.1);
+    // 压白第一批旧值：半球光地面色 0x8fa496 / 强度 2.1；主光强度 2.6
+    const hemi = new THREE.HemisphereLight(0xd6ecff, 0x7e9485, 1.5);
     this.scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight(0xfff6e8, 2.6);
+    const sun = new THREE.DirectionalLight(0xfff6e8, 3.0);
     sun.position.set(70, 110, 40);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
