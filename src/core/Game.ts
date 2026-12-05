@@ -54,6 +54,8 @@ export class Game {
   private lapDistance = 0;
   /** 氮气播放边沿检测：只触发一次喷射音，不影响氮气计时 */
   private lastNitroActive = false;
+  /** 软墙接触边沿：只在第一次撞路障时骤降速与提示，避免每帧重复惩罚 */
+  private barrierTouching = false;
   /** 把进度差环绕到 [-0.5, 0.5]，避免 0.99→0.01 被当成 -0.98 */
   private wrapDelta(d: number): number {
     let x = d;
@@ -385,12 +387,44 @@ export class Game {
 
   private checkTrackBounds(): void {
     const position = this.vehicle.mesh.position;
-    const { distance } = this.track.getNearestSample(position);
-    const limit = GAME_CONFIG.track.width / 2 + GAME_CONFIG.track.offTrackMargin;
+    const { distance, sample } = this.track.getNearestSample(position);
+    const halfWidth = GAME_CONFIG.track.width / 2;
+    const limit = halfWidth + GAME_CONFIG.track.offTrackMargin;
+    // 软墙：车中心接近路缘时钳制在赛道内，只作用于玩家刚体；AI 仍按样条巡道
+    const softLimit = halfWidth - 0.6;
+    if (distance > softLimit) {
+      const outside = new THREE.Vector3(
+        position.x - sample.point.x, 0, position.z - sample.point.z,
+      );
+      if (outside.lengthSq() > 1e-6) {
+        outside.normalize();
+        this.vehicle.body.position.x = sample.point.x + outside.x * (softLimit + 0.08);
+        this.vehicle.body.position.z = sample.point.z + outside.z * (softLimit + 0.08);
+        const outwardSpeed = this.vehicle.body.velocity.x * outside.x
+          + this.vehicle.body.velocity.z * outside.z;
+        if (outwardSpeed > 0) {
+          this.vehicle.body.velocity.x -= outside.x * outwardSpeed * 1.05;
+          this.vehicle.body.velocity.z -= outside.z * outwardSpeed * 1.05;
+        }
+        const push = Math.min(1.6, (distance - softLimit) * 3.5);
+        this.vehicle.body.velocity.x -= outside.x * push;
+        this.vehicle.body.velocity.z -= outside.z * push;
+        this.vehicle.syncMesh(0);
+      }
+      if (!this.barrierTouching) {
+        this.vehicle.slowDownAtBarrier();
+        this.ui.showToast('撞上路障，速度骤降');
+        this.barrierTouching = true;
+      }
+    } else {
+      this.barrierTouching = false;
+    }
+
     if (distance > limit) {
       this.track.resetBodyToTrack(this.vehicle.body);
       this.vehicle.syncMesh(0);
       this.ui.showToast('冲出赛道，已回正');
+      this.barrierTouching = false;
     }
   }
 
@@ -579,6 +613,7 @@ export class Game {
     this.trackItems.reset();
     this.particles.reset();
     this.lastNitroActive = false;
+    this.barrierTouching = false;
   }
 
   private loadBest(): number | null {
