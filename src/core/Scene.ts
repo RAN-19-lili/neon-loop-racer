@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Sky } from './Sky';
+import { EnvCapture } from './EnvCapture';
 import { PostPipeline } from '../effects/PostPipeline';
 
 /**
@@ -44,7 +45,8 @@ export class SceneCore {
     this.setupLights();
     // 大气天空穹顶：核心图形学考点，替换纯色夜空背景
     this.scene.add(this.sky.mesh);
-    // 地面网格已由 Scenery 的点阵地台 shader 取代，避免蓝色 GridHelper 与之冲突
+    // 一次性把天空烘成 CubeTexture，供车漆 shader 做真实环境反射
+    EnvCapture.capture(this.renderer, this.sky.mesh);
 
     this.post = new PostPipeline(this.renderer, this.scene, this.camera);
 

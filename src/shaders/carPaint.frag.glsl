@@ -12,6 +12,7 @@ uniform float uRoughness;     // 粗糙度
 uniform vec3 uEnvTint;        // 环境反射染色
 uniform float uSweepStrength; // 扫光强度
 uniform float uEmissive;      // 自发光强度（尾翼/车灯）
+uniform samplerCube uEnvMap;  // 真实天空环境贴图（Scene 一次性烘焙）
 
 varying vec3 vWorldPos;
 varying vec3 vWorldNormal;
@@ -43,15 +44,13 @@ vec3 fresnelSchlick(float cosTheta, vec3 F0) {
 // 无需真实环境贴图即可让金属漆面出现随视角流动的高光条。
 vec3 sampleEnvironment(vec3 reflectDir) {
   float t = clamp(reflectDir.y * 0.5 + 0.5, 0.0, 1.0);
-  vec3 sky = mix(vec3(0.02, 0.03, 0.09), vec3(0.35, 0.55, 0.85), t);
-  // 地平线附近一道亮带，模拟霓虹灯管反射
-  float horizon = exp(-pow((t - 0.5) * 8.0, 2.0));
-  sky += vec3(0.8, 0.25, 0.55) * horizon * 0.45;
-  // 摄影棚灯带：沿反射方向分布的多条柔和亮带（studio softbox 近似）
+  // 真实天空环境反射（Scene 一次性烘焙的 CubeTexture，随反射方向变化）
+  vec3 sky = textureCube(uEnvMap, reflectDir).rgb;
+  // 程序化棚拍灯带作弱补充，保留金属漆高光条但不过曝
   float band = pow(max(sin(reflectDir.y * 9.0 + reflectDir.x * 2.0), 0.0), 22.0);
-  sky += vec3(1.0, 0.98, 0.92) * band * 0.55;
+  sky += vec3(1.0, 0.98, 0.92) * band * 0.22;
   float band2 = pow(max(sin(reflectDir.y * 5.0 - 1.2), 0.0), 40.0);
-  sky += vec3(0.55, 0.75, 1.0) * band2 * 0.35;
+  sky += vec3(0.55, 0.75, 1.0) * band2 * 0.14;
   return sky * uEnvTint;
 }
 

@@ -6,6 +6,7 @@ import carPaintFragment from '../shaders/carPaint.frag.glsl?raw';
 import flameVertex from '../shaders/flame.vert.glsl?raw';
 import flameFragment from '../shaders/flame.frag.glsl?raw';
 import { AssetLoader, PLAYER_CAR } from '../core/AssetLoader';
+import { EnvCapture } from '../core/EnvCapture';
 
 export interface DriveInput {
   throttle: number; // 0 ~ 1
@@ -92,6 +93,7 @@ export class Vehicle {
       uEnvTint: { value: new THREE.Color(params.envTint) },
       uSweepStrength: { value: params.sweep },
       uEmissive: { value: params.emissive },
+      uEnvMap: { value: EnvCapture.texture },
     };
     this.paintUniforms.push(uniforms.uTime);
     return new THREE.ShaderMaterial({
