@@ -13,10 +13,12 @@ varying float vHue;
 varying float vFacing;
 
 void main() {
-  // 每株草的色相扰动：deep green ~ yellow-green 之间浮动
-  vec3 root = uRootColor * (0.82 + vHue * 0.36);
-  vec3 tip = mix(uTipColor, vec3(0.78, 0.86, 0.42), vHue * 0.45);
+  // 每株草的色相扰动：deep green ~ yellow-green 之间浮动，范围再拉开一点
+  vec3 root = uRootColor * (0.78 + vHue * 0.44);
+  vec3 tip = mix(uTipColor, vec3(0.82, 0.90, 0.40), vHue * 0.55);
   vec3 color = mix(root, tip, pow(vHeight, 0.8)) * vFacing;
+  // 近景草尖受光高光：只在叶尖且朝光面出现
+  color += vec3(0.10, 0.14, 0.05) * pow(vHeight, 3.0) * max(vFacing - 0.78, 0.0);
 
   // 与场景雾同色系：远处草叶渐隐进雾里，避免硬边
   float depth = gl_FragCoord.z / gl_FragCoord.w;

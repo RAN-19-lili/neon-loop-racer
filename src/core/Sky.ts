@@ -3,6 +3,33 @@ import skyVertex from '../shaders/sky.vert.glsl?raw';
 import skyFragment from '../shaders/sky.frag.glsl?raw';
 
 /**
+ * 大气时段预设：当前默认 day，结构先留好，不引入复杂昼夜循环。
+ * dawn/dusk 只作为配色与太阳角度数据，后续切换时 Sky/Scene 同步取同一项即可。
+ */
+export const TIME_PRESETS = {
+  day: {
+    zenith: 0x1f5fa5, horizon: 0x9ec8e6, ground: 0x8fa9b6,
+    sun: 0xfff4d6, sunDir: [70, 110, 40] as const,
+    fog: 0xa6c4d0, background: 0xa6c2d8,
+    hemiSky: 0xd6ecff, hemiGround: 0x7e9485,
+  },
+  dawn: {
+    zenith: 0x3b6bb0, horizon: 0xf2c9a8, ground: 0xb0a496,
+    sun: 0xffd0a0, sunDir: [-90, 38, 25] as const,
+    fog: 0xd3b6a4, background: 0xd9bda8,
+    hemiSky: 0xf0d6c8, hemiGround: 0x8d7d72,
+  },
+  dusk: {
+    zenith: 0x244b86, horizon: 0xe49a72, ground: 0x8d7d78,
+    sun: 0xffb07a, sunDir: [95, 30, -30] as const,
+    fog: 0xba8f80, background: 0xc39684,
+    hemiSky: 0xe4b8a0, hemiGround: 0x746b68,
+  },
+} as const;
+
+export type TimePresetName = keyof typeof TIME_PRESETS;
+
+/**
  * 大气天空穹顶：一个以相机为中心的巨大球体（BackSide 渲染），
  * 片元着色器做瑞利/米氏散射近似、fbm 程序化白云与地平线辉光（白天模式）。
  * 这是本项目的核心图形学考点之一（与车漆、点阵地台、赛道 shader 并列）。
@@ -24,15 +51,15 @@ export class Sky {
   };
 
   constructor() {
+    const preset = TIME_PRESETS.day;
     this.uniforms = {
       uTime: { value: 0 },
-      // 与 Scene 主光方向一致（70,110,40），归一化后指向太阳
-      uSunDir: { value: new THREE.Vector3(70, 110, 40).normalize() },
-      // 白天：饱和蓝天顶 + 浅蓝白地平线 + 暖白太阳
-      uZenith: { value: new THREE.Color(0x3f8fd8) },
-      uHorizon: { value: new THREE.Color(0xbfe0f5) },
-      uSunColor: { value: new THREE.Color(0xfff4d6) },
-      uGround: { value: new THREE.Color(0x9db8c4) }, // 与白天雾同色，地平线无缝衔接
+      // 与 Scene 主光方向共用同一预设，归一化后指向太阳
+      uSunDir: { value: new THREE.Vector3(...preset.sunDir).normalize() },
+      uZenith: { value: new THREE.Color(preset.zenith) },
+      uHorizon: { value: new THREE.Color(preset.horizon) },
+      uSunColor: { value: new THREE.Color(preset.sun) },
+      uGround: { value: new THREE.Color(preset.ground) },
     };
 
     const material = new THREE.ShaderMaterial({

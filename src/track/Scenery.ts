@@ -28,10 +28,12 @@ export class Scenery {
   readonly group = new THREE.Group();
   private readonly track: Track;
   private readonly center = new THREE.Vector3(); // 赛道围合中心（内场锚点）
+  private readonly flags: THREE.Group[] = [];
+  private time = 0;
   private groundUniforms = {
-    // 白天草地：明亮的青绿底 + 略浅的点阵，经 ACES 后呈现清爽的赛场地台
-    uBaseColor: { value: new THREE.Color(0x6f9e78) },
-    uDotColor: { value: new THREE.Color(0x9cc4a5) },
+    // 白天草地：饱和青绿底 + 更亮的点阵，经 ACES 后保持明快但不发白（旧值 0x6f9e78 / 0x9cc4a5）
+    uBaseColor: { value: new THREE.Color(0x57a35f) },
+    uDotColor: { value: new THREE.Color(0xaed8a6) },
     uSpacing: { value: 2.6 },
     uDotRadius: { value: 0.16 },
   };
@@ -39,10 +41,10 @@ export class Scenery {
   private grassUniforms = {
     uTime: { value: 0 },
     uWind: { value: 0.26 },
-    uRootColor: { value: new THREE.Color(0x2f6b32) },
-    uTipColor: { value: new THREE.Color(0x76b455) },
-    uFogColor: { value: new THREE.Color(0xbdd8e6) },
-    uFogDensity: { value: 0.0022 },
+    uRootColor: { value: new THREE.Color(0x256b2e) }, // 旧值 0x2f6b32
+    uTipColor: { value: new THREE.Color(0x6fc24a) }, // 旧值 0x76b455
+    uFogColor: { value: new THREE.Color(0xaecbd8) }, // 与 Scene 雾同步，旧值 0xbdd8e6
+    uFogDensity: { value: 0.0016 }, // 与 Scene 雾同步，旧值 0.0022
   };
 
   constructor(track: Track) {
@@ -56,14 +58,17 @@ export class Scenery {
     this.buildStartLine();
     this.buildInnerComplex(); // 内场：维修站 + 帐篷 + 弧形看台
     this.buildOuterStands(); // 外圈：成排直看台
-    this.buildSpectators(); // 看台上的程序化低模观众
     this.buildRoadside(); // 树 + 灯柱 + 广告 + 旗帜
     // 用户要求移除横跨赛道的灰色拱门，已删除隧道拱门
   }
 
-  /** 每帧推进草叶风动画时间（由 Track.update 调用，不碰 Game 玩法逻辑） */
+  /** 每帧推进草叶风与旗帜摆动（由 Track.update 调用，不碰 Game 玩法逻辑） */
   update(dt: number): void {
+    this.time += dt;
     this.grassUniforms.uTime.value += dt;
+    for (let i = 0; i < this.flags.length; i++) {
+      this.flags[i].rotation.z = Math.sin(this.time * 2.2 + i * 0.7) * 0.06;
+    }
   }
 
   private get halfWidth(): number {
@@ -138,6 +143,41 @@ export class Scenery {
   }
 
   /**
+   * 给单个摆件提饱和：只改克隆出来的材质，不改共享模板与摆放位置。
+   * mode='green' 只染绿色系（树叶），'warm' 只染红橙色系（横幅/座席/帐篷）。
+   */
+  private tint(
+    group: THREE.Group,
+    color: number,
+    mode: 'green' | 'warm',
+    emissive = 0x000000,
+    emissiveIntensity = 0.22,
+  ): void {
+    group.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      const cloneMaterial = (mat: THREE.Material): THREE.Material => {
+        const c = (mat as THREE.MeshStandardMaterial).clone();
+        if (c instanceof THREE.MeshStandardMaterial) {
+          const base = c.color;
+          const isGreen = base.g > base.r * 1.08 && base.g > base.b * 1.08;
+          const isWarm = base.r > base.g * 1.08 && base.r > base.b * 1.08;
+          if ((mode === 'green' && isGreen) || (mode === 'warm' && isWarm)) {
+            c.color.setHex(color);
+            if (emissive !== 0x000000) {
+              c.emissive.setHex(emissive);
+              c.emissiveIntensity = emissiveIntensity;
+            }
+          }
+        }
+        return c;
+      };
+      obj.material = Array.isArray(obj.material)
+        ? obj.material.map(cloneMaterial)
+        : cloneMaterial(obj.material);
+    });
+  }
+
+  /**
    * 地面：深墨绿底 + 细点阵，对应 Sample.png。用自写 ShaderMaterial 画程序化点阵，
    * 不再用 grass 草地实例。这是 Q1「片元程序化纹理 + smoothstep 抗锯齿」考点。
    */
@@ -161,12 +201,13 @@ export class Scenery {
    * 点阵地台底层保留（Q1 考点），草叶叠加其上增加真实感。
    */
   private buildGrass(): void {
-    const geometry = new THREE.PlaneGeometry(0.055, 0.62, 1, 4);
-    geometry.translate(0, 0.31, 0); // 底边落在 y=0
+    const geometry = new THREE.PlaneGeometry(0.075, 0.75, 1, 4);
+    geometry.translate(0, 0.375, 0); // 底边落在 y=0
 
     // 每株草：随机位置由实例矩阵给出；相位/振幅/色相作为实例属性
-    const spacing = 1.25;
-    const rows = 7;
+    const spacing = 0.8;
+    // 起始前移到路缘外 0.8m，行数补到 13 保持原有外缘覆盖宽度
+    const rows = 13;
     const count = Math.floor(this.track.length / spacing) * rows * 2;
     const phases = new Float32Array(count);
     const amplitudes = new Float32Array(count);
@@ -196,8 +237,8 @@ export class Scenery {
           if (i >= count) break;
           const seed = s * 37 + r * 11 + (dir > 0 ? 3 : 71);
           const jitter = (this.random(seed) - 0.5) * spacing;
-          // 内侧贴沙地缓冲边缘起铺，外侧稍远，避免草叶长到赛道上
-          const offset = this.halfWidth + 4.6 + r * 1.15 + jitter;
+          // 从路缘外 0.8m 起铺，给沥青留约半米路缘带；抖动不越过起始线
+          const offset = Math.max(this.halfWidth + 0.8, this.halfWidth + 0.8 + r * 1.02 + jitter);
           const x = point.x + outward.x * offset * dir + tangent.x * jitter * 0.5;
           const z = point.z + outward.z * offset * dir + tangent.z * jitter * 0.5;
 
@@ -300,11 +341,27 @@ export class Scenery {
     // 每个 side 独立按 i 奇偶交替，奇数 count 时红色比白色多一个
     const redCount = 2 * Math.ceil(count / 2);
     const whiteCount = 2 * Math.floor(count / 2);
+    // 克隆材质提亮红白对比（不影响共享模板，避免改到别的 Kenney 摆件）
+    const brighten = (mat: THREE.Material | THREE.Material[], color: number, emissive: number) => {
+      const list = Array.isArray(mat) ? mat : [mat];
+      return list.map((m) => {
+        const c = (m as THREE.MeshStandardMaterial).clone();
+        if (c instanceof THREE.MeshStandardMaterial) {
+          c.color.setHex(color);
+          c.emissive.setHex(emissive);
+          c.emissiveIntensity = 0.35;
+          c.roughness = 0.6;
+        }
+        return c;
+      });
+    };
+    const redMat = brighten(redTemplate.material, 0xe8453c, 0x5a1008);
+    const whiteMat = brighten(whiteTemplate.material, 0xf5f7f8, 0x203038);
     const redMesh = new THREE.InstancedMesh(
-      redTemplate.geometry, redTemplate.material, redCount,
+      redTemplate.geometry, redMat.length === 1 ? redMat[0] : redMat, redCount,
     );
     const whiteMesh = new THREE.InstancedMesh(
-      whiteTemplate.geometry, whiteTemplate.material, whiteCount,
+      whiteTemplate.geometry, whiteMat.length === 1 ? whiteMat[0] : whiteMat, whiteCount,
     );
     const dummy = new THREE.Object3D();
     let ri = 0;
@@ -417,14 +474,18 @@ export class Scenery {
       { name: 'tent', x: 10, z: 32, h: 7 },
     ];
     for (const t of tents) {
-      this.placeAt(t.name, c.x + t.x, c.z + t.z, t.h, complexYaw + this.random(t.x) * 0.3);
+      const tent = this.placeAt(t.name, c.x + t.x, c.z + t.z, t.h, complexYaw + this.random(t.x) * 0.3);
+      const isGreen = t.name === 'tentRoof';
+      this.tint(tent, isGreen ? 0x46c25a : 0xf2543f, isGreen ? 'green' : 'warm');
     }
 
     // 弧形大看台：内场一侧，正对赛道
     const stand = AssetLoader.get('grandStandCoveredRound');
     stand.position.set(c.x - 2, 0, c.z + 42);
-    stand.rotation.y = Math.PI + complexYaw;
+    // 朝向赛道围合中心，避免弧形看台背对赛道
+    stand.rotation.y = Math.atan2(-(c.x - stand.position.x), -(c.z - stand.position.z));
     stand.scale.setScalar(16 / AssetLoader.size('grandStandCoveredRound').y);
+    this.tint(stand, 0xe8453c, 'warm', 0x3a0804, 0.35);
     this.group.add(stand);
   }
 
@@ -439,93 +500,9 @@ export class Scenery {
       { t: 0.74, name: 'grandStandAwning' as ModelName, h: 12 },
     ];
     for (const a of anchors) {
-      this.place(a.name, a.t, this.halfWidth + 13, a.h, { faceTrack: true });
+      const stand = this.place(a.name, a.t, this.halfWidth + 13, a.h, { faceTrack: true });
+      this.tint(stand, 0xe8453c, 'warm', 0x3a0804, 0.35);
     }
-  }
-
-  /**
-   * 程序化低模观众：坐在看台上的彩色小人，InstancedMesh 批量渲染。
-   * 身体=圆柱、头=球，每件各一个 InstancedMesh，零外部资源、风格与低模场景统一。
-   * 分布在内场弧形大看台与外圈直排看台，用确定性伪随机保证每局一致。
-   */
-  private buildSpectators(): void {
-    const bodyGeo = new THREE.CylinderGeometry(0.16, 0.2, 0.55, 6);
-    const headGeo = new THREE.SphereGeometry(0.14, 6, 4);
-    const bodyMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
-    const headMat = new THREE.MeshLambertMaterial({ color: 0xe0b48c });
-    const MAX = 320;
-    const bodies = new THREE.InstancedMesh(bodyGeo, bodyMat, MAX);
-    const heads = new THREE.InstancedMesh(headGeo, headMat, MAX);
-    const dummy = new THREE.Object3D();
-    const color = new THREE.Color();
-    const palette = [0xe8493f, 0x2e7fd4, 0xf2c53d, 0x36a86a, 0xf0f0f0, 0x7a4fc0, 0x222831];
-    let n = 0;
-
-    const addCrowd = (
-      cx: number, cz: number, yaw: number, cols: number, rows: number,
-      baseY: number, step: number, seed: number,
-    ): void => {
-      for (let r = 0; r < rows && n < MAX; r++) {
-        for (let c = 0; c < cols && n < MAX; c++) {
-          const j = seed + r * 31 + c;
-          // 在看台局部坐标里排布：x 横向、z 纵深（沿看台台阶向上）
-          const lx = (c - (cols - 1) / 2) * step + (this.random(j) - 0.5) * 0.25;
-          const lz = r * step * 0.9;
-          const y = baseY + r * 0.42;
-          const wx = cx + Math.cos(yaw) * lx + Math.sin(yaw) * lz;
-          const wz = cz - Math.sin(yaw) * lx + Math.cos(yaw) * lz;
-
-          dummy.position.set(wx, y + 0.28, wz);
-          dummy.rotation.set(0, 0, 0);
-          dummy.scale.setScalar(1.15 + this.random(j + 3) * 0.35);
-          dummy.updateMatrix();
-          bodies.setMatrixAt(n, dummy.matrix);
-          color.setHex(palette[Math.floor(this.random(j + 7) * palette.length)]);
-          bodies.setColorAt(n, color);
-
-          dummy.position.y = y + 0.72;
-          dummy.updateMatrix();
-          heads.setMatrixAt(n, dummy.matrix);
-          n++;
-        }
-      }
-    };
-
-    // 内场弧形大看台：与 buildInnerComplex 同一锚点/朝向；观众坐在看台斜面中段
-    const c = this.center;
-    const complexYaw = 0.35;
-    addCrowd(c.x - 2, c.z + 42, Math.PI + complexYaw, 16, 5, 3.2, 0.75, 301);
-
-    // 外圈直排看台：与 buildOuterStands 同锚点，正面朝赛道
-    const anchors = [
-      { t: 0.30, offset: this.halfWidth + 13 },
-      { t: 0.34, offset: this.halfWidth + 13 },
-      { t: 0.38, offset: this.halfWidth + 13 },
-      { t: 0.70, offset: this.halfWidth + 13 },
-      { t: 0.74, offset: this.halfWidth + 13 },
-    ];
-    for (let k = 0; k < anchors.length; k++) {
-      const a = anchors[k];
-      const { point, tangent } = this.track.getPointAt(a.t);
-      const side = new THREE.Vector3().crossVectors(tangent, UP).normalize();
-      const toCenter = this.center.clone().sub(point).setY(0).normalize();
-      const sign = side.dot(toCenter) > 0 ? -1 : 1;
-      const outward = side.multiplyScalar(sign);
-      const yaw = Math.atan2(-tangent.x, -tangent.z) + Math.PI;
-      addCrowd(
-        point.x + outward.x * a.offset, point.z + outward.z * a.offset,
-        yaw, 14, 4, 2.6, 0.75, 701 + k * 97,
-      );
-    }
-
-    bodies.count = n;
-    heads.count = n;
-    bodies.instanceMatrix.needsUpdate = true;
-    heads.instanceMatrix.needsUpdate = true;
-    if (bodies.instanceColor) bodies.instanceColor.needsUpdate = true;
-    bodies.frustumCulled = false;
-    heads.frustumCulled = false;
-    this.group.add(bodies, heads);
   }
 
   /**
@@ -540,30 +517,41 @@ export class Scenery {
       const t = i / count;
       const r = this.random(i + 101);
 
-      // 树：外圈约 60% 位置，左右交替，成排感
-      if (r < 0.6) {
+      // 树：外圈约 54% 位置，留出更明显的疏密与空白
+      if (r < 0.54) {
         const name: ModelName = this.random(i + 55) > 0.45 ? 'treeLarge' : 'treeSmall';
         const height = name === 'treeLarge' ? 7.5 : 5;
-        this.place(name, t, this.halfWidth + 5 + this.random(i + 21) * 4, height, {
+        const tree = this.place(name, t, this.halfWidth + 5 + this.random(i + 21) * 4, height, {
           yawExtra: this.random(i + 33) * Math.PI * 2,
         });
+        this.tint(tree, this.random(i + 91) > 0.5 ? 0x2e8f3c : 0x3aa84a, 'green');
         continue;
       }
 
-      // 灯柱：贴路外侧
+      // 灯柱：贴路外侧；只保留少量真实点光，不再自绘灯泡球壳
       if (r < 0.78) {
-        this.place('lightPostModern', t, this.halfWidth + 2.4, 7, { faceTrack: true });
+        const post = this.place('lightPostModern', t, this.halfWidth + 2.4, 7, { faceTrack: true });
+        if (i % 6 === 0) {
+          const lamp = new THREE.PointLight(0xffd9a0, 0.45, 18, 2);
+          lamp.position.y = AssetLoader.size('lightPostModern').y - 0.2;
+          post.add(lamp);
+        }
         continue;
       }
 
       // 横幅塔 / 旗帜 / 广告牌：低频点缀
       const roll = this.random(i + 77);
       if (roll < 0.4) {
-        this.place('bannerTowerRed', t, this.halfWidth + 4, 12, { faceTrack: true });
+        const banner = this.place('bannerTowerRed', t, this.halfWidth + 4, 12, { faceTrack: true });
+        this.tint(banner, 0xff3b30, 'warm', 0x3a0804);
       } else if (roll < 0.7) {
-        this.place('flagRed', t, this.halfWidth + 3.2, 8, { faceTrack: true });
+        const flag = this.place('flagRed', t, this.halfWidth + 3.2, 8, { faceTrack: true });
+        this.tint(flag, 0xff7a1f, 'warm', 0x3a0804);
+        this.flags.push(flag);
       } else {
-        this.place('billboard', t, this.halfWidth + 6, 5, { faceTrack: true });
+        const billboard = this.place('billboard', t, this.halfWidth + 6, 5, { faceTrack: true });
+        const palette = [0xff4d6d, 0xffb429, 0xff7a1f];
+        this.tint(billboard, palette[i % palette.length], 'warm');
       }
     }
   }

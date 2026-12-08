@@ -9,6 +9,8 @@ export class CameraRig {
   private readonly desired = new THREE.Vector3();
   private readonly forward = new THREE.Vector3();
   private initialized = false;
+  private roll = 0;
+  private shake = 0;
 
   constructor(private readonly camera: THREE.PerspectiveCamera) {}
 
@@ -16,7 +18,12 @@ export class CameraRig {
     this.mode = this.mode === 'chase' ? 'cockpit' : 'chase';
   }
 
-  update(target: THREE.Object3D, dt: number, speed: number): void {
+  update(
+    target: THREE.Object3D,
+    dt: number,
+    speed: number,
+    state: { steer?: number; handbrake?: boolean; nitro?: boolean; boost?: boolean } = {},
+  ): void {
     this.forward.set(0, 0, -1).applyQuaternion(target.quaternion);
 
     if (this.mode === 'chase') {
@@ -50,8 +57,22 @@ export class CameraRig {
     } else {
       this.lookSmooth.lerp(this.lookTarget, 1 - Math.exp(-10 * dt));
     }
+    // 过弯侧倾：随转向/速度平滑插值，松方向快速回位；不触碰车体刚体
+    const steer = state.steer ?? 0;
+    const speedFactor = Math.min(1, speed / 28);
+    const targetRoll = -(steer * 0.055 + (state.handbrake ? steer * 0.025 : 0)) * speedFactor;
+    this.roll += (targetRoll - this.roll) * Math.min(1, dt * 6);
+    const targetShake = state.nitro ? 0.05 : state.boost ? 0.025 : 0;
+    this.shake += (targetShake - this.shake) * Math.min(1, dt * 8);
+
     this.camera.lookAt(this.lookSmooth);
-    const targetFov = 62 + Math.min(speed * 0.28, 10);
+    this.camera.rotateZ(this.roll);
+    if (this.shake > 0.001) {
+      this.camera.position.x += (Math.random() - 0.5) * this.shake;
+      this.camera.position.y += (Math.random() - 0.5) * this.shake * 0.6;
+    }
+    const boostFov = state.nitro ? 6 : state.boost ? 3 : 0;
+    const targetFov = 62 + Math.min(speed * 0.28, 10) + boostFov;
     this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 3);
     this.camera.updateProjectionMatrix();
   }

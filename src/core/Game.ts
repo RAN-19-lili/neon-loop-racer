@@ -5,6 +5,8 @@ import { CameraRig } from './CameraRig';
 import { SceneCore } from './Scene';
 import { Track } from '../track/Track';
 import { TrackItems, type TrackItemEvent } from '../track/TrackItems';
+import { VisualParticles } from '../effects/Particles';
+import { AudioManager } from '../audio/AudioManager';
 import { Vehicle, type DriveInput } from '../vehicle/Vehicle';
 import { RivalField } from '../ai/Rival';
 import { formatTime, UI } from '../ui/UI';
@@ -27,6 +29,8 @@ export class Game {
   private readonly trackItems: TrackItems;
   private readonly vehicle: Vehicle;
   private readonly rivals: RivalField;
+  private readonly particles: VisualParticles;
+  private readonly audio: AudioManager;
   private readonly ui: UI;
   private readonly multiplayer = new Multiplayer();
   private readonly remoteCars: RemoteCars;
@@ -48,6 +52,15 @@ export class Game {
    * 往回跑会扣减，只有真正累计跑满一圈才可能计圈，彻底杜绝"起点来回蹭刷圈"。
    */
   private lapDistance = 0;
+  /** 氮气播放边沿检测：只触发一次喷射音，不影响氮气计时 */
+  private lastNitroActive = false;
+  /** 软墙接触边沿：只在第一次撞路障时骤降速与提示，避免每帧重复惩罚 */
+  private barrierTouching = false;
+  /** 已完赛 AI 计数：结算名次按冲线先后，不按圈内进度 */
+  private aiFinishCount = 0;
+  private readonly aiFinishedFlags: boolean[] = Array.from(
+    { length: GAME_CONFIG.ai.count }, () => false,
+  );
   /** 把进度差环绕到 [-0.5, 0.5]，避免 0.99→0.01 被当成 -0.98 */
   private wrapDelta(d: number): number {
     let x = d;
@@ -79,6 +92,10 @@ export class Game {
     this.vehicle.syncMesh(0);
     this.core.scene.add(this.vehicle.mesh);
     this.vehicle.attachSkidMarks(this.core.scene);
+
+    this.particles = new VisualParticles();
+    this.core.scene.add(this.particles.points);
+    this.audio = new AudioManager();
 
     this.rivals = new RivalField(this.track, this.core.scene, this.world);
 
@@ -119,6 +136,8 @@ export class Game {
     this.ui.onQuit = () => this.quitGame();
     this.ui.onDifficultyChange = (d) => this.setDifficulty(d);
     this.ui.onQualityChange = (high) => this.setQuality(high);
+    this.ui.onAudioChange = (muted) => this.audio.setMuted(muted);
+    this.ui.setAudioMuted(this.audio.isMuted());
 
     this.bestLap = this.loadBest();
     // 恢复上次选择的难度
@@ -160,6 +179,7 @@ export class Game {
   private update(dt: number): void {
     this.track.update(dt);
     this.core.sky.update(dt, this.core.camera.position);
+    this.particles.update(dt);
 
     // 俯视观察模式：只接管相机，玩法逻辑不推进
     if (this.spectator) {
@@ -178,14 +198,19 @@ export class Game {
       return;
     }
 
+    let driveInput: DriveInput | null = null;
+
     if (this.state === 'countdown') {
       this.vehicle.clearInput();
       this.countdown -= dt;
       const shown = Math.ceil(this.countdown);
       if (shown !== this.lastCountdownShown) {
         this.lastCountdownShown = shown;
+        if (shown > 0) this.audio.playClick();
+        else this.audio.playCountdownGo();
         this.ui.showCountdown(shown > 0 ? String(shown) : 'GO!');
       }
+
       if (this.countdown <= 0) {
         this.state = 'racing';
         this.ui.hideCountdown();
@@ -196,6 +221,9 @@ export class Game {
         this.lastProgress = this.track.getProgress(this.vehicle.mesh.position);
         this.lapDistance = 0;
         this.ui.showLapFlash(1);
+        // 开局自动送一次起步喷：按空格释放（复用氮气充能与触发逻辑）
+        this.vehicle.addNitro();
+        this.ui.showToast('起步喷已就位，按空格释放');
         // 第一圈掉落一个氮气道具
         this.trackItems.spawnPickupForLap(1);
       }
@@ -205,15 +233,34 @@ export class Game {
     const active = this.state === 'countdown' || this.state === 'racing';
 
     if (this.state === 'racing') {
-      this.vehicle.setInput(this.readInput());
+      driveInput = this.readInput();
+      this.vehicle.setInput(driveInput);
       this.raceTime += dt;
       this.rivals.update(dt, { progress: this.playerProgress, lane: 0 });
+      // 记录 AI 冲线边沿：结算时玩家只应排在已冲线车辆之后
+      for (let i = 0; i < this.rivals.rivals.length; i++) {
+        if (this.rivals.rivals[i].finished && !this.aiFinishedFlags[i]) {
+          this.aiFinishedFlags[i] = true;
+          this.aiFinishCount++;
+        }
+      }
     }
 
     if (active) {
       this.vehicle.update(dt);
       this.world.step(1 / 60, dt, 3);
       this.vehicle.syncMesh(dt);
+      if (this.state === 'racing') {
+        const hardTurn = driveInput !== null && (
+          driveInput.handbrake || (Math.abs(driveInput.steer) > 0.55 && this.vehicle.speed > 14)
+        );
+        if (hardTurn || (this.vehicle.speed > 28 && Math.random() < 0.35)) {
+          this.emitWheelDust(hardTurn);
+        }
+        if (this.vehicle.nitroTime > 0 || this.vehicle.boostTime > 0) {
+          this.emitExhaustSparks();
+        }
+      }
     }
 
     if (this.state === 'racing') {
@@ -238,7 +285,23 @@ export class Game {
       this.updateMiniMap();
     }
 
-    this.rig.update(this.vehicle.mesh, dt, this.vehicle.speed);
+    this.rig.update(this.vehicle.mesh, dt, this.vehicle.speed, {
+      steer: driveInput?.steer ?? 0,
+      handbrake: driveInput?.handbrake ?? false,
+      nitro: this.vehicle.nitroTime > 0,
+      boost: this.vehicle.boostTime > 0,
+    });
+
+    // 音频只挂现有事件与输入状态，不参与玩法判定
+    const nitroActive = this.vehicle.nitroTime > 0;
+    if (nitroActive && !this.lastNitroActive) this.audio.playNitro();
+    this.lastNitroActive = nitroActive;
+    const drifting = driveInput !== null && (
+      driveInput.handbrake || (Math.abs(driveInput.steer) > 0.55 && this.vehicle.speed > 14)
+    );
+    this.audio.update(
+      this.vehicle.speed, driveInput?.throttle ?? 0, nitroActive, drifting, dt,
+    );
   }
 
   /** 联机同步：上报自身状态 + 平滑远程车 + 渲染远程车 */
@@ -322,6 +385,16 @@ export class Game {
     return sorted.indexOf(this.playerProgress) + 1;
   }
 
+  /**
+   * 结算名次：玩家冲线瞬间，只统计已经冲线的 AI / 联机玩家。
+   * 未完赛车辆进度再高也排在玩家之后，避免玩家 lap=4 时被误判第一。
+   */
+  private calculateFinishRank(): number {
+    const finishedPeers = [...this.multiplayer.peers.values()]
+      .filter((p) => p.progress >= GAME_CONFIG.totalLaps).length;
+    return this.aiFinishCount + finishedPeers + 1;
+  }
+
   /** 当前同场总车数：AI + 联机玩家 + 自己 */
   private get totalRacers(): number {
     return GAME_CONFIG.ai.count + this.multiplayer.peers.size + 1;
@@ -340,12 +413,44 @@ export class Game {
 
   private checkTrackBounds(): void {
     const position = this.vehicle.mesh.position;
-    const { distance } = this.track.getNearestSample(position);
-    const limit = GAME_CONFIG.track.width / 2 + GAME_CONFIG.track.offTrackMargin;
+    const { distance, sample } = this.track.getNearestSample(position);
+    const halfWidth = GAME_CONFIG.track.width / 2;
+    const limit = halfWidth + GAME_CONFIG.track.offTrackMargin;
+    // 软墙：车中心接近路缘时钳制在赛道内，只作用于玩家刚体；AI 仍按样条巡道
+    const softLimit = halfWidth - 0.6;
+    if (distance > softLimit) {
+      const outside = new THREE.Vector3(
+        position.x - sample.point.x, 0, position.z - sample.point.z,
+      );
+      if (outside.lengthSq() > 1e-6) {
+        outside.normalize();
+        this.vehicle.body.position.x = sample.point.x + outside.x * (softLimit + 0.08);
+        this.vehicle.body.position.z = sample.point.z + outside.z * (softLimit + 0.08);
+        const outwardSpeed = this.vehicle.body.velocity.x * outside.x
+          + this.vehicle.body.velocity.z * outside.z;
+        if (outwardSpeed > 0) {
+          this.vehicle.body.velocity.x -= outside.x * outwardSpeed * 1.05;
+          this.vehicle.body.velocity.z -= outside.z * outwardSpeed * 1.05;
+        }
+        const push = Math.min(1.6, (distance - softLimit) * 3.5);
+        this.vehicle.body.velocity.x -= outside.x * push;
+        this.vehicle.body.velocity.z -= outside.z * push;
+        this.vehicle.syncMesh(0);
+      }
+      if (!this.barrierTouching) {
+        this.vehicle.slowDownAtBarrier();
+        this.ui.showToast('撞上路障，速度骤降');
+        this.barrierTouching = true;
+      }
+    } else {
+      this.barrierTouching = false;
+    }
+
     if (distance > limit) {
       this.track.resetBodyToTrack(this.vehicle.body);
       this.vehicle.syncMesh(0);
       this.ui.showToast('冲出赛道，已回正');
+      this.barrierTouching = false;
     }
   }
 
@@ -385,6 +490,36 @@ export class Game {
     this.lastProgress = progress;
   }
 
+  /** 轮胎扬尘：后轮贴地扩散，漂移/高速时更明显，纯视觉不参与物理 */
+  private emitWheelDust(heavy: boolean): void {
+    const mesh = this.vehicle.mesh;
+    const back = new THREE.Vector3(0, 0, 1).applyEuler(mesh.rotation).normalize();
+    const groundY = -GAME_CONFIG.vehicle.rideHeight + 0.18;
+    for (const x of [-0.72, 0.72]) {
+      const origin = new THREE.Vector3(x, groundY, 1.9)
+        .applyEuler(mesh.rotation).add(mesh.position);
+      this.particles.emitDust(
+        origin, back, heavy ? 3 : 1, 0x8f8678, 1.5 + this.vehicle.speed * 0.025,
+      );
+    }
+  }
+
+  /** 车尾红橙火星：纯视觉，跟随车体朝向，不参与物理 */
+  private emitExhaustSparks(): void {
+    const mesh = this.vehicle.mesh;
+    const nitro = this.vehicle.nitroTime > 0;
+    const back = new THREE.Vector3(0, 0, 1).applyEuler(mesh.rotation).normalize();
+    for (const x of [-0.42, 0.42]) {
+      const origin = new THREE.Vector3(x, 0.16, 2.45)
+        .applyEuler(mesh.rotation).add(mesh.position);
+      this.particles.emitSparks(
+        origin, back, nitro ? 2 : 1,
+        nitro ? 0xffb35e : 0xff8a3a,
+        8 + this.vehicle.speed * 0.12,
+      );
+    }
+  }
+
   /** 处理加速带 / 氮气道具交互 */
   private handleTrackItems(dt: number): void {
     const playerT = this.track.getProgress(this.vehicle.mesh.position);
@@ -392,8 +527,14 @@ export class Game {
     for (const event of events) {
       if (event.type === 'boost') {
         this.vehicle.triggerBoostPad();
+        this.particles.emitBurst(event.position, 14, 0xffd9a8);
+        this.particles.emitBurst(event.position, 8, 0xffffff);
+        this.audio.playBoost();
         this.ui.showToast('加速带！速度提升');
       } else if (event.type === 'pickup') {
+        this.particles.emitBurst(event.position, 22, 0xffd45a);
+        this.particles.emitBurst(event.position, 14, 0x8ffcff);
+        this.audio.playPickup();
         if (this.vehicle.addNitro()) {
           this.ui.showToast('拾取氮气！按空格释放');
         } else {
@@ -406,7 +547,8 @@ export class Game {
   private finish(): void {
     this.state = 'finished';
     this.vehicle.stop();
-    const rank = this.calculateRank();
+    this.audio.playFinish();
+    const rank = this.calculateFinishRank();
     const totalRacers = this.totalRacers;
     this.ui.showResult({
       totalTime: this.raceTime,
@@ -475,10 +617,12 @@ export class Game {
     this.saveDifficulty(difficulty);
   }
 
-  /** 画质切换：控制阴影与像素比 */
+  /** 画质切换：控制阴影、像素比与 Bloom 后处理 */
   private setQuality(high: boolean): void {
     this.core.renderer.shadowMap.enabled = high;
     this.core.renderer.setPixelRatio(high ? Math.min(window.devicePixelRatio, 1.5) : 1);
+    this.core.setBloomEnabled(high);
+    this.particles.setEnabled(high);
   }
 
   private resetRace(): void {
@@ -493,6 +637,11 @@ export class Game {
     this.lastCountdownShown = Number.NaN;
     this.rivals.reset();
     this.trackItems.reset();
+    this.particles.reset();
+    this.lastNitroActive = false;
+    this.barrierTouching = false;
+    this.aiFinishCount = 0;
+    this.aiFinishedFlags.fill(false);
   }
 
   private loadBest(): number | null {

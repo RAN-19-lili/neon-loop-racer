@@ -21,33 +21,33 @@ export interface DifficultyPreset {
 export const DIFFICULTIES: Record<AiDifficulty, DifficultyPreset> = {
   rookie: {
     label: '新手',
-    desc: 'AI 均速约 80km/h，入弯较稳，适合熟悉赛道',
-    baseSpeed: 24,
+    desc: 'AI 均速约 86km/h，明显慢，可轻松超越',
+    baseSpeed: 24, // 旧值 27：新手档回落到易上手速度
     skillSpread: 0.22,
-    cornerSkill: 0.5,
-    cornerPenalty: 0.19, // 弯道减速占基准速度比例（越大越慢）
-    lapSpeedUp: 0.4,
-    reaction: 0.9,
+    cornerSkill: 0.55, // 旧值 0.58
+    cornerPenalty: 0.18, // 旧值 0.15，弯道减速占基准速度比例（越大越慢）
+    lapSpeedUp: 0.4, // 旧值 0.5
+    reaction: 1.0,
   },
   normal: {
     label: '入门',
-    desc: 'AI 均速约 105km/h，正常减速过弯，势均力敌',
-    baseSpeed: 31,
+    desc: 'AI 均速约 148km/h，与玩家平跑贴身缠斗',
+    baseSpeed: 41, // 旧值 34
     skillSpread: 0.16,
-    cornerSkill: 0.78,
-    cornerPenalty: 0.12,
-    lapSpeedUp: 0.6,
-    reaction: 1.1,
+    cornerSkill: 0.84,
+    cornerPenalty: 0.09,
+    lapSpeedUp: 0.7,
+    reaction: 1.2,
   },
   pro: {
     label: '职业',
-    desc: 'AI 均速约 133km/h，高速攻弯、主动封线，挑战极限',
-    baseSpeed: 38.5,
+    desc: 'AI 直道约 162km/h，需加速带 + 氮气反超',
+    baseSpeed: 45, // 旧值 40.5，入弯让速保留反超窗口
     skillSpread: 0.10,
-    cornerSkill: 0.97,
-    cornerPenalty: 0.075,
-    lapSpeedUp: 0.9,
-    reaction: 1.45,
+    cornerSkill: 1.00,
+    cornerPenalty: 0.05, // 旧值 0.06
+    lapSpeedUp: 1.0,
+    reaction: 1.50, // 旧值 1.55
   },
 };
 
@@ -103,9 +103,9 @@ export const GAME_CONFIG = {
     avoidDistance: 12, // 前车距离小于此值时尝试避让
   },
 
-  // 赛道道具：每圈在随机位置掉落一次氮气罐
+  // 赛道道具：每圈在分段随机位置掉落多个氮气罐
   pickup: {
-    perLap: 1, // 每圈掉落数量
+    perLap: 3, // 旧值 1：每圈掉落 3 个，分段分布
     radius: 3.2, // 拾取判定半径（m）
     startT: 0.08, // 掉落位置避开起跑线前后这段比例
     endT: 0.92,

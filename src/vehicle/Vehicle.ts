@@ -3,7 +3,10 @@ import * as CANNON from 'cannon-es';
 import { GAME_CONFIG } from '../config/game';
 import carPaintVertex from '../shaders/carPaint.vert.glsl?raw';
 import carPaintFragment from '../shaders/carPaint.frag.glsl?raw';
+import flameVertex from '../shaders/flame.vert.glsl?raw';
+import flameFragment from '../shaders/flame.frag.glsl?raw';
 import { AssetLoader, PLAYER_CAR } from '../core/AssetLoader';
+import { EnvCapture } from '../core/EnvCapture';
 
 export interface DriveInput {
   throttle: number; // 0 ~ 1
@@ -15,6 +18,20 @@ export interface DriveInput {
 
 const IDLE_INPUT: DriveInput = {
   throttle: 0, brake: 0, steer: 0, handbrake: false, nitro: false,
+};
+
+// 红橙焰配色：氮气强焰白热芯→橙黄→炽红；加速带弱焰偏橙红（车身青色霓虹保留不动）
+const FLAME_COLORS = {
+  nitro: {
+    inner: new THREE.Color(0xfff3e2),
+    mid: new THREE.Color(0xff7a16),
+    outer: new THREE.Color(0xd8130a),
+  },
+  boost: {
+    inner: new THREE.Color(0xffecd8),
+    mid: new THREE.Color(0xff8c2e),
+    outer: new THREE.Color(0xe03410),
+  },
 };
 
 /**
@@ -30,8 +47,9 @@ export class Vehicle {
   private input: DriveInput = { ...IDLE_INPUT };
   private readonly wheelPivots: THREE.Group[] = [];
   private readonly wheelSpinners: THREE.Group[] = [];
-  // 车漆材质的 uTime 引用，每帧更新驱动扫光动画
+  // 车漆材质的 uTime/uSpeed 引用，每帧更新驱动扫光动画
   private readonly paintUniforms: THREE.IUniform[] = [];
+  private readonly paintSpeedUniforms: THREE.IUniform[] = [];
 
   // 渲染平滑：物理刚体每帧步进会有微小数值抖动，直接同步给网格会让车身"发抖"。
   // 这里把网格的位置/朝向做指数平滑跟随，视觉稳、物理判定仍用刚体真值。
@@ -89,9 +107,12 @@ export class Vehicle {
       uRoughness: { value: params.roughness },
       uEnvTint: { value: new THREE.Color(params.envTint) },
       uSweepStrength: { value: params.sweep },
+      uSpeed: { value: 0 },
       uEmissive: { value: params.emissive },
+      uEnvMap: { value: EnvCapture.texture },
     };
     this.paintUniforms.push(uniforms.uTime);
+    this.paintSpeedUniforms.push(uniforms.uSpeed);
     return new THREE.ShaderMaterial({
       vertexShader: carPaintVertex,
       fragmentShader: carPaintFragment,
@@ -161,27 +182,40 @@ export class Vehicle {
       this.wheelSpinners.push(spinner);
     }
 
-    // 氮气尾焰：车尾 +Z 方向两团锥体，尖端朝后，默认隐藏
-    // 红色火焰：外层炽红 + 内层橙黄白热芯，叠加混合出高温喷焰质感
-    const flameMat = new THREE.MeshBasicMaterial({
-      color: 0xff2412, transparent: true, opacity: 0.9,
-      blending: THREE.AdditiveBlending, depthWrite: false,
-    });
-    const coreMat = new THREE.MeshBasicMaterial({
-      color: 0xffc21a, transparent: true, opacity: 0.95,
-      blending: THREE.AdditiveBlending, depthWrite: false,
-    });
+    // 氮气尾焰：车尾 +Z 方向两团锥体，尖端朝后，默认隐藏。
+    // 自写火焰 shader：噪声火舌 + 白热芯→橙黄→炽红（图形学考点），
+    // 外焰 uHot=0、内芯 uHot=1；uPower 区分氮气强焰/加速带弱焰。
+    const makeFlame = (radius: number, length: number, hot: number) => {
+      const uniforms = {
+        uTime: { value: 0 },
+        uStretch: { value: 1 },
+        uHot: { value: hot },
+        uPower: { value: 1 },
+        uInnerColor: { value: FLAME_COLORS.nitro.inner.clone() },
+        uMidColor: { value: FLAME_COLORS.nitro.mid.clone() },
+        uOuterColor: { value: FLAME_COLORS.nitro.outer.clone() },
+      };
+      const mat = new THREE.ShaderMaterial({
+        vertexShader: flameVertex,
+        fragmentShader: flameFragment,
+        uniforms,
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const mesh = new THREE.Mesh(new THREE.ConeGeometry(radius, length, 10, 6), mat);
+      mesh.rotation.x = -Math.PI / 2; // 锥尖朝 +Z（车尾方向）
+      mesh.visible = false;
+      this.flames.push(mesh);
+      return mesh;
+    };
     for (const x of [-0.42, 0.42]) {
-      const outer = new THREE.Mesh(new THREE.ConeGeometry(0.22, 1.5, 8), flameMat);
-      outer.rotation.x = -Math.PI / 2; // 锥尖朝 +Z（车尾方向）
+      const outer = makeFlame(0.24, 1.6, 0);
       outer.position.set(x, 0.16, 2.35);
-      outer.visible = false;
-      const core = new THREE.Mesh(new THREE.ConeGeometry(0.1, 1.0, 8), coreMat);
-      core.rotation.x = -Math.PI / 2;
+      const core = makeFlame(0.11, 1.05, 1);
       core.position.set(x, 0.16, 2.1);
-      core.visible = false;
       this.mesh.add(outer, core);
-      this.flames.push(outer, core);
     }
   }
 
@@ -309,8 +343,9 @@ export class Vehicle {
 
   /** 物理步进后调用：把刚体姿态平滑同步给渲染网格，并驱动车轮动画 */
   syncMesh(dt: number): void {
-    // 推进车漆 shader 时间，驱动扫过流光
+    // 推进车漆 shader 时间与车速，扫光随速度微增
     for (const uniform of this.paintUniforms) uniform.value += dt;
+    for (const uniform of this.paintSpeedUniforms) uniform.value = this.speed;
 
     const bodyPos = new THREE.Vector3(this.body.position.x, this.body.position.y, this.body.position.z);
     const bodyQuat = new THREE.Quaternion(
@@ -342,19 +377,28 @@ export class Vehicle {
     this.updateSkidMarks(dt, steerAngle);
   }
 
-  /** 氮气尾焰：氮气/加速带激活时显现，锥体长度随时间和速度抖动 */
+  /** 氮气尾焰：氮气强红橙焰 / 加速带短橙红焰，只改视觉表现不碰推力 */
   private updateFlames(dt: number): void {
     this.flameTime += dt;
-    const active = this.nitroTime > 0 || this.boostTime > 0;
+    const nitroActive = this.nitroTime > 0;
+    const active = nitroActive || this.boostTime > 0;
+    // 氮气优先：两者同时触发时用强焰
+    const style = nitroActive ? FLAME_COLORS.nitro : FLAME_COLORS.boost;
+    const baseStretch = nitroActive ? 2.2 : 1.4;
+    const power = nitroActive ? 1.0 : 0.72;
     for (let i = 0; i < this.flames.length; i++) {
       const flame = this.flames[i];
       flame.visible = active;
       if (!active) continue;
-      const flicker = 0.75 + Math.random() * 0.5;
-      const stretch = flicker * (1 + this.speed * 0.012);
-      flame.scale.set(1, stretch, 1); // 锥体沿本地 Y 轴为长度，旋转后对应车尾方向
-      const mat = flame.material as THREE.MeshBasicMaterial;
-      mat.opacity = 0.7 + Math.random() * 0.3;
+      const mat = flame.material as THREE.ShaderMaterial;
+      mat.uniforms.uTime.value = this.flameTime + i * 1.7; // 每团不同相位，避免同步
+      const pulse = 0.92 + Math.sin(this.flameTime * 22 + i * 1.7) * 0.08;
+      const flicker = 0.78 + Math.random() * 0.42;
+      mat.uniforms.uStretch.value = baseStretch * flicker * pulse * (1 + this.speed * 0.011);
+      mat.uniforms.uPower.value = power;
+      mat.uniforms.uInnerColor.value.copy(style.inner);
+      mat.uniforms.uMidColor.value.copy(style.mid);
+      mat.uniforms.uOuterColor.value.copy(style.outer);
     }
   }
 

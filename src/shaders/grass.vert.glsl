@@ -14,16 +14,18 @@ varying float vHue;
 varying float vFacing;
 
 void main() {
-  // 草叶几何体：宽 0.055、高 0.62，底边在 y=0；高度比 0~1
-  float h = clamp(position.y / 0.62, 0.0, 1.0);
+  // 草叶几何体：宽 0.075、高 0.75，底边在 y=0；高度比 0~1
+  float h = clamp(position.y / 0.75, 0.0, 1.0);
   vHeight = h;
   vHue = aHue;
 
   // 实例矩阵第 4 列 = 该株草的世界位置，作为阵风的相位偏移，形成成片吹过的风浪
   vec3 origin = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
-  float gust = sin(uTime * 0.45 + origin.x * 0.055 + origin.z * 0.04);
-  float sway = sin(uTime * 1.7 + aPhase) * 0.35;
-  float flutter = sin(uTime * 5.3 + aPhase * 2.7) * 0.08;
+  // 双层阵风：大尺度风浪 + 小尺度顺风起伏，利用 aPhase/aAmplitude 拉开相位差
+  float gust = sin(uTime * 0.45 + origin.x * 0.055 + origin.z * 0.04) * 0.65
+    + sin(uTime * 0.23 + origin.z * 0.018) * 0.35;
+  float sway = sin(uTime * 1.7 + aPhase) * 0.45;
+  float flutter = sin(uTime * 5.3 + aPhase * 2.7) * 0.10;
   float wind = (gust + sway + flutter) * uWind * aAmplitude;
 
   // 高度平方权重：根部几乎不动，叶尖摆动最大

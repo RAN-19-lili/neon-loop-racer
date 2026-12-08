@@ -69,12 +69,14 @@ void main() {
   vec3 sun = normalize(uSunDir);
   float cosSun = dot(dir, sun);
 
-  // ---- 大气渐变：地平线浅蓝白 → 天顶饱和蓝 ----
+  // ---- 大气渐变：地平线浅蓝白 → 天顶深蓝（高空更饱和，低空过渡更柔） ----
   float h = clamp(up, 0.0, 1.0);
-  vec3 sky = mix(uHorizon, uZenith, pow(h, 0.7));
+  vec3 lowerSky = mix(uHorizon, uZenith, pow(h, 0.35)); // 旧值 0.55：让蓝色下探到更低仰角
+  vec3 zenithDeep = uZenith * 0.72; // 天顶更深，形成自然的臭氧层吸收感
+  vec3 sky = mix(lowerSky, zenithDeep, smoothstep(0.45, 1.0, h) * 0.55);
 
-  // ---- 瑞利散射：太阳附近整体提亮 ----
-  float rayleigh = 0.10 * (1.0 + cosSun * cosSun);
+  // ---- 瑞利散射：太阳附近整体提亮，低空散射更强（贴近地平线偏暖） ----
+  float rayleigh = 0.08 * (1.0 + cosSun * cosSun); // 旧值 0.12：减少全天空暖白散射，保留蓝色
   sky += uSunColor * rayleigh * smoothstep(-0.1, 0.7, up);
 
   // ---- Mie 前向散射：太阳周围光晕（白天更柔和） ----
@@ -98,25 +100,26 @@ void main() {
   float lowMask = smoothstep(0.50, 0.68, lowD) * smoothstep(-0.02, 0.22, up);
   float highMask = smoothstep(0.48, 0.62, highD) * smoothstep(0.05, 0.30, up) * 0.55;
 
-  // 体积自阴影：朝太阳方向再采一次密度，迎光面亮、背光面压暗
+  // 体积自阴影：朝太阳方向再采一次密度，迎光面亮、背光面压暗（加强立体感）
   float lit = cloudLite(lowP + sun * 0.9);
-  float shadow = clamp(0.65 + (lowD - lit * 1.4) * 2.0, 0.45, 1.0);
+  float shadow = clamp(0.50 + (lowD - lit * 1.6) * 2.8, 0.28, 1.0); // 云底自阴影再拉开
 
-  // 云底偏灰、云顶与向阳面偏白
+  // 云底偏灰、云顶与向阳面偏白，底部更暗以凸显体积
   float sunFacing = clamp(up * 1.6 + pow(max(cosSun, 0.0), 3.0) * 0.4, 0.0, 1.0);
-  vec3 cloudShade = mix(vec3(0.58, 0.66, 0.77), vec3(1.0, 0.99, 0.96), sunFacing * shadow);
+  float underLight = mix(0.72, 1.0, smoothstep(0.0, 0.35, up)); // 近地平线云底压暗
+  vec3 cloudShade = mix(vec3(0.52, 0.60, 0.72), vec3(1.0, 0.99, 0.96), sunFacing * shadow) * underLight;
   // 银边：云层向阳侧边缘受阳光穿透（forward scattering）
-  float silver = pow(max(cosSun, 0.0), 6.0) * smoothstep(0.55, 0.72, lowD);
-  cloudShade += uSunColor * silver * 0.35;
-  // 高层薄云：更淡、偏冷，叠在底层之上
-  vec3 highShade = mix(vec3(0.72, 0.78, 0.86), vec3(1.0), sunFacing) * 0.92;
+  float silver = pow(max(cosSun, 0.0), 8.0) * smoothstep(0.60, 0.74, lowD); // 银边范围收窄
+  cloudShade += uSunColor * silver * 0.42;
+  // 高层薄云：更淡、偏冷，叠在底层之上（压暗背光侧，拉开两层云层次）
+  vec3 highShade = mix(vec3(0.62, 0.70, 0.82), vec3(1.0), sunFacing) * 0.88;
 
   sky = mix(sky, highShade, highMask);
-  sky = mix(sky, cloudShade, lowMask * 0.85);
+  sky = mix(sky, cloudShade, lowMask * 0.72); // 旧值 0.85：少遮一点蓝天
 
   // ---- 地平线辉光带：贴地面一道浅色雾光，衔接场景雾 ----
   float horizon = exp(-pow(up * 11.0, 2.0));
-  sky += uHorizon * horizon * 0.25;
+  sky += uHorizon * horizon * 0.15; // 压白第二批：旧值 0.25，减弱地平线灰白辉光
 
   // ---- 地平线以下：过渡到与雾一致的地面色 ----
   float below = smoothstep(0.0, -0.12, up);

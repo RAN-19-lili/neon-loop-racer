@@ -13,7 +13,6 @@
   },
   "dependencies": {
     "cannon-es": "^0.20.0",
-    "neon-loop-racer": "file:",
     "three": "^0.170.0"
   },
   "devDependencies": {
