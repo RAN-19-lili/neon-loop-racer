@@ -34,6 +34,7 @@ interface Pickup {
  */
 export class TrackItems {
   readonly group = new THREE.Group();
+  private readonly boostGroup = new THREE.Group();
   private readonly boostPads: BoostPad[] = [];
   private readonly pickups: Pickup[] = [];
   /** 每圈最多一个道具，记录已为哪一圈生成过 */
@@ -41,13 +42,33 @@ export class TrackItems {
   private time = 0;
 
   constructor(private readonly track: Track) {
+    this.group.add(this.boostGroup);
     this.buildBoostPads();
     this.buildGeometry();
   }
 
-  /** 沿赛道均匀放 6 条加速带，避开起跑线附近 */
+  /** 按当前地图主题重建加速带（视觉位置与触发判定共用同一组 t） */
+  rebuildBoostPads(): void {
+    this.buildBoostPads();
+  }
+
+  /** 沿赛道按主题 boostT 放置加速带，避开起跑线附近 */
   private buildBoostPads(): void {
-    const positions = [0.14, 0.28, 0.42, 0.56, 0.70, 0.84];
+    for (const child of [...this.boostGroup.children]) {
+      this.boostGroup.remove(child);
+      child.traverse((object) => {
+        if (!(object instanceof THREE.Mesh)) return;
+        object.geometry.dispose();
+        const materials = Array.isArray(object.material) ? object.material : [object.material];
+        for (const material of materials) material.dispose();
+      });
+    }
+    this.boostPads.length = 0;
+
+    const positions = this.track.theme.boostT.length
+      ? this.track.theme.boostT
+      : [0.14, 0.42, 0.70];
+    const roadWidth = this.track.width;
     for (const t of positions) {
       const { point, tangent } = this.track.getPointAt(t);
       // 用 toneMapped:false 的自发光带，避免 ACES 把青色压成灰蓝补丁
@@ -56,12 +77,12 @@ export class TrackItems {
         depthWrite: false,
       });
       const mesh = new THREE.Mesh(
-        new THREE.BoxGeometry(GAME_CONFIG.track.width - 1.2, 0.04, 3.2),
+        new THREE.BoxGeometry(roadWidth - 1.2, 0.04, 3.2),
         padMat,
       );
       mesh.position.set(point.x, 0.07, point.z);
       mesh.rotation.y = Math.atan2(-tangent.x, -tangent.z);
-      this.group.add(mesh);
+      this.boostGroup.add(mesh);
 
       // 三道亮白 V 形加速箭头（toneMapped:false 保持醒目，不随光照变暗）
       const arrowMat = new THREE.MeshBasicMaterial({
@@ -76,7 +97,7 @@ export class TrackItems {
 
       // 沿 +Z 往复的流向光片：指示加速方向，触发瞬间由 flash 提亮
       const flowStrip = new THREE.Mesh(
-        new THREE.PlaneGeometry(GAME_CONFIG.track.width - 2.4, 0.45),
+        new THREE.PlaneGeometry(roadWidth - 2.4, 0.45),
         new THREE.MeshBasicMaterial({
           color: 0xd8ffff, transparent: true, opacity: 0.2, toneMapped: false,
           blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import skyVertex from '../shaders/sky.vert.glsl?raw';
 import skyFragment from '../shaders/sky.frag.glsl?raw';
+import type { MapTheme } from '../config/maps';
 
 /**
  * 大气时段预设：当前默认 day，结构先留好，不引入复杂昼夜循环。
@@ -73,6 +74,14 @@ export class Sky {
     this.mesh = new THREE.Mesh(new THREE.SphereGeometry(600, 32, 24), material);
     this.mesh.renderOrder = -1;
     this.mesh.frustumCulled = false;
+  }
+
+  /** 按地图主题切换天空渐变，保持天空/雾/背景同源 */
+  applyTheme(theme: MapTheme): void {
+    this.uniforms.uZenith.value.setHex(theme.skyTop);
+    this.uniforms.uHorizon.value.setHex(theme.skyBottom);
+    this.uniforms.uGround.value.setHex(theme.fog);
+    this.uniforms.uSunColor.value.setHex(0xfff4d6);
   }
 
   /** 每帧：推进时间并让天空球跟随相机，保证球心始终是相机 */

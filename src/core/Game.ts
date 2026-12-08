@@ -1,6 +1,7 @@
 import * as CANNON from 'cannon-es';
 import * as THREE from 'three';
 import { GAME_CONFIG, runtimeConfig, type AiDifficulty } from '../config/game';
+import { MAPS, type MapId } from '../config/maps';
 import { CameraRig } from './CameraRig';
 import { SceneCore } from './Scene';
 import { Track } from '../track/Track';
@@ -79,7 +80,9 @@ export class Game {
     ground.quaternion.setFromEuler(-Math.PI / 2, 0, 0);
     this.world.addBody(ground);
 
-    this.track = new Track();
+    const savedMap = this.loadMapId();
+    if (savedMap) runtimeConfig.mapId = savedMap;
+    this.track = new Track(runtimeConfig.mapId);
     this.core.scene.add(this.track.group);
 
     // 赛道互动道具：加速带 / 路障 / 氮气
@@ -103,6 +106,10 @@ export class Game {
     this.rig.update(this.vehicle.mesh, 1, 0);
 
     this.ui = new UI(uiRoot);
+    this.ui.setMap(runtimeConfig.mapId);
+    this.ui.updateMiniMapTrack(runtimeConfig.mapId);
+    this.core.applyTheme(this.track.theme);
+    this.audio.setSong(this.track.theme.bgm);
     this.remoteCars = new RemoteCars(this.core.scene);
 
     // 联机回调：连接状态与房间成员变化都反映到菜单 UI
@@ -135,6 +142,7 @@ export class Game {
     this.ui.onResume = () => this.resumeGame();
     this.ui.onQuit = () => this.quitGame();
     this.ui.onDifficultyChange = (d) => this.setDifficulty(d);
+    this.ui.onMapChange = (id) => this.setMap(id);
     this.ui.onQualityChange = (high) => this.setQuality(high);
     this.ui.onAudioChange = (muted) => this.audio.setMuted(muted);
     this.ui.setAudioMuted(this.audio.isMuted());
@@ -414,7 +422,7 @@ export class Game {
   private checkTrackBounds(): void {
     const position = this.vehicle.mesh.position;
     const { distance, sample } = this.track.getNearestSample(position);
-    const halfWidth = GAME_CONFIG.track.width / 2;
+    const halfWidth = this.track.width / 2;
     const limit = halfWidth + GAME_CONFIG.track.offTrackMargin;
     // 软墙：车中心接近路缘时钳制在赛道内，只作用于玩家刚体；AI 仍按样条巡道
     const softLimit = halfWidth - 0.6;
@@ -617,6 +625,22 @@ export class Game {
     this.saveDifficulty(difficulty);
   }
 
+  /** 切换赛道：重建赛道视觉、主题光照、加速带与小地图，保持玩法状态干净 */
+  private setMap(mapId: MapId): void {
+    if (mapId === this.track.mapId && this.state === 'menu') return;
+    if (this.state !== 'menu') this.toMenu();
+    runtimeConfig.mapId = mapId;
+    this.saveMapId(mapId);
+    this.track.loadMap(mapId);
+    this.core.applyTheme(this.track.theme);
+    this.audio.setSong(this.track.theme.bgm);
+    this.trackItems.rebuildBoostPads();
+    this.bestLap = this.loadBest();
+    this.resetRace();
+    this.ui.showMenu(this.bestLap);
+    this.ui.showToast(`已切换赛道：${MAPS[mapId].name}`);
+  }
+
   /** 画质切换：控制阴影、像素比与 Bloom 后处理 */
   private setQuality(high: boolean): void {
     this.core.renderer.shadowMap.enabled = high;
@@ -644,9 +668,13 @@ export class Game {
     this.aiFinishedFlags.fill(false);
   }
 
+  private get bestKey(): string {
+    return `${GAME_CONFIG.storageKey}:${runtimeConfig.mapId}`;
+  }
+
   private loadBest(): number | null {
     try {
-      const raw = localStorage.getItem(GAME_CONFIG.storageKey);
+      const raw = localStorage.getItem(this.bestKey);
       if (!raw) return null;
       const parsed = JSON.parse(raw) as { bestLap?: number };
       return typeof parsed.bestLap === 'number' && Number.isFinite(parsed.bestLap)
@@ -658,7 +686,23 @@ export class Game {
   }
 
   private saveBest(): void {
-    localStorage.setItem(GAME_CONFIG.storageKey, JSON.stringify({ bestLap: this.bestLap }));
+    try {
+      localStorage.setItem(this.bestKey, JSON.stringify({ bestLap: this.bestLap }));
+    } catch { /* 忽略隐私模式下的存储异常 */ }
+  }
+
+  private loadMapId(): MapId | null {
+    try {
+      const raw = localStorage.getItem(GAME_CONFIG.mapKey);
+      if (raw && Object.prototype.hasOwnProperty.call(MAPS, raw)) return raw as MapId;
+    } catch { /* 忽略隐私模式下的存储异常 */ }
+    return null;
+  }
+
+  private saveMapId(mapId: MapId): void {
+    try {
+      localStorage.setItem(GAME_CONFIG.mapKey, mapId);
+    } catch { /* 忽略隐私模式下的存储异常 */ }
   }
 
   private loadDifficulty(): AiDifficulty | null {

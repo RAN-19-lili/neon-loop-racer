@@ -2,6 +2,7 @@
  * 全局可调参数：答辩时调手感、调视觉都集中在这里改，
  * 避免参数散落在各个模块里找不到。
  */
+import type { MapId } from './maps';
 
 /** AI 难度档位：新手 / 入门 / 职业（玩家在主菜单选择） */
 export type AiDifficulty = 'rookie' | 'normal' | 'pro';
@@ -114,9 +115,13 @@ export const GAME_CONFIG = {
   // 本地存档 key（零成本加分项）
   storageKey: 'neon-loop-racer-best',
   difficultyKey: 'neon-loop-racer-difficulty',
+  mapKey: 'neon-loop-racer-map',
 } as const;
 
 export type GameConfig = typeof GAME_CONFIG;
 
 /** 当前选中的 AI 难度：运行时可变（主菜单/设置切换），不放进 as const 配置里 */
-export const runtimeConfig: { difficulty: AiDifficulty } = { difficulty: 'normal' };
+export const runtimeConfig: { difficulty: AiDifficulty; mapId: MapId } = {
+  difficulty: 'normal',
+  mapId: 'city',
+};

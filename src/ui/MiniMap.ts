@@ -1,4 +1,4 @@
-import { TRACK_CONTROL_POINTS, TRACK_NAME } from '../config/trackLayout';
+import { LAYOUTS, MAPS, type MapId } from '../config/maps';
 
 /** 路线图上的一辆车 */
 export interface MapCar {
@@ -22,27 +22,34 @@ export class MiniMap {
   private readonly width: number;
   private readonly height: number;
   /** 世界 → 画布的变换参数 */
-  private readonly scale: number;
-  private readonly offsetX: number;
-  private readonly offsetY: number;
+  private scale = 1;
+  private offsetX = 0;
+  private offsetY = 0;
+  private points: ReadonlyArray<readonly [number, number]> = LAYOUTS.city.points;
+  private name = MAPS.city.name;
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, mapId: MapId = 'city') {
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('路线图画布 2D 上下文创建失败');
     this.ctx = ctx;
     this.width = canvas.width;
     this.height = canvas.height;
+    this.setTrack(mapId);
+  }
 
-    // 计算赛道包围盒，求等比缩放与居中偏移
+  /** 切换地图后重算包围盒与等比缩放，标题也同步更新 */
+  setTrack(mapId: MapId): void {
+    this.points = LAYOUTS[mapId]?.points ?? LAYOUTS.city.points;
+    this.name = MAPS[mapId]?.name ?? MAPS.city.name;
+
     let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
-    for (const [x, z] of TRACK_CONTROL_POINTS) {
+    for (const [x, z] of this.points) {
       minX = Math.min(minX, x); maxX = Math.max(maxX, x);
       minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
     }
-    const spanX = maxX - minX;
-    const spanZ = maxZ - minZ;
+    const spanX = Math.max(1e-3, maxX - minX);
+    const spanZ = Math.max(1e-3, maxZ - minZ);
     const padding = 16;
-    // 等比缩放：取 X/Z 两个方向缩放比的较小值，保证赛道不变形
     this.scale = Math.min(
       (this.width - padding * 2) / spanX,
       (this.height - padding * 2 - 18) / spanZ,
@@ -69,14 +76,14 @@ export class MiniMap {
     ctx.fillStyle = '#8fb8d8';
     ctx.font = 'bold 11px "Segoe UI", sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText(TRACK_NAME, 10, 14);
+    ctx.fillText(this.name, 10, 14);
     ctx.textAlign = 'right';
     ctx.fillStyle = '#ffd166';
     ctx.fillText(`LAP ${Math.min(lap, totalLaps)}/${totalLaps}`, this.width - 10, 14);
 
     // 赛道轮廓：用闭合路径描边，双线模拟沥青路
     ctx.beginPath();
-    TRACK_CONTROL_POINTS.forEach(([x, z], i) => {
+    this.points.forEach(([x, z], i) => {
       const [px, py] = this.project(x, z);
       if (i === 0) ctx.moveTo(px, py);
       else ctx.lineTo(px, py);
@@ -94,9 +101,7 @@ export class MiniMap {
     ctx.stroke();
 
     // 起点标记（第一个控制点）
-    const [sx, sy] = this.project(
-      TRACK_CONTROL_POINTS[0][0], TRACK_CONTROL_POINTS[0][1],
-    );
+    const [sx, sy] = this.project(this.points[0][0], this.points[0][1]);
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(sx - 3, sy - 3, 6, 6);
 
