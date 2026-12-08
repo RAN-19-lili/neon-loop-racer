@@ -57,14 +57,11 @@ export const USED_MODELS = [
   'tent',
   'tentLong',
   'tentRoof',
-  // 玩家车模型：Kenney raceCarRed（原车，留作备份可切回）+ zuujis CC0 六辆赛车
+  // 玩家车模型：只预加载当前使用的这一辆。
+  // 其余 zuujis CC0 赛车（bluehour / broadside / longnote / quickstep /
+  // skipjack / windshift）共约 4MB，留作备份但不预加载：冷启动时它们会和赛道
+  // 素材抢带宽，导致装饰模型超时变成灰色占位方块。
   'raceCarRed',
-  'bluehour',
-  'broadside',
-  'longnote',
-  'quickstep',
-  'skipjack',
-  'windshift',
 ] as const;
 
 export type ModelName = (typeof USED_MODELS)[number];
@@ -104,50 +101,59 @@ export class AssetLoader {
     if (this.loadPromise) return this.loadPromise;
 
     const loader = new GLTFLoader();
-    this.loadPromise = Promise.all(
-      USED_MODELS.map(
-        (name) =>
-          new Promise<void>((resolve) => {
-            // 单个模型 12s 超时兜底：任一 GLB 挂起也不能让整局卡在加载页。
-            // 装饰模型失败只跳过（少个摆件），玩家车 raceCarRed 失败则整体失败。
-            const timer = window.setTimeout(() => {
-              console.warn(`模型 ${name} 加载超时，已跳过`);
-              resolve();
-            }, name === PLAYER_CAR ? 30000 : 12000);
-            loader.load(
-              // 相对 BASE_URL（vite base='./'）：本地根路径与线上子路径部署都能正确解析，
-              // 避免硬编码 '/models/' 在静态托管子目录下被解析到域名根导致 404。
-              `${import.meta.env.BASE_URL}models/${name}.glb`,
-              (gltf) => {
-                window.clearTimeout(timer);
-                const scene = gltf.scene;
-                scene.traverse((obj) => {
-                  if (obj instanceof THREE.Mesh) {
-                    obj.castShadow = true;
-                    obj.receiveShadow = true;
-                  }
-                });
-                const box = new THREE.Box3().setFromObject(scene);
-                const center = box.getCenter(new THREE.Vector3());
-                const size = box.getSize(new THREE.Vector3());
-                this.templates.set(name, {
-                  scene,
-                  size,
-                  offset: new THREE.Vector3(-center.x, -box.min.y, -center.z),
-                });
-                resolve();
-              },
-              undefined,
-              (error) => {
-                window.clearTimeout(timer);
-                console.warn(`模型 ${name} 加载失败，已跳过: ${String(error)}`);
-                resolve();
-              },
-            );
-          }),
-      ),
-    ).then(() => undefined);
+    // 冷启动时线上 CDN 可能瞬时慢：给足时间并在超时/失败后重试一次，
+    // 避免赛道/建筑被换成灰色占位方块（截图里那些巨型灰块就是这么来的）。
+    const loadOne = (name: ModelName, attempt: number): Promise<void> =>
+      new Promise<void>((resolve) => {
+        const timeoutMs = name === PLAYER_CAR ? 60000 : 30000;
+        let done = false;
+        const complete = (next?: Promise<void>) => {
+          if (done) return;
+          done = true;
+          resolve(next ?? Promise.resolve());
+        };
+        const timer = window.setTimeout(() => {
+          console.warn(`模型 ${name} 第 ${attempt + 1} 次加载超时`);
+          complete(attempt === 0 ? loadOne(name, 1) : undefined);
+        }, timeoutMs);
+        loader.load(
+          // 相对 BASE_URL（vite base='./'）：本地根路径与线上子路径部署都能正确解析，
+          // 避免硬编码 '/models/' 在静态托管子目录下被解析到域名根导致 404。
+          `${import.meta.env.BASE_URL}models/${name}.glb`,
+          (gltf) => {
+            window.clearTimeout(timer);
+            if (done) return;
+            const scene = gltf.scene;
+            scene.traverse((obj) => {
+              if (obj instanceof THREE.Mesh) {
+                obj.castShadow = true;
+                obj.receiveShadow = true;
+              }
+            });
+            const box = new THREE.Box3().setFromObject(scene);
+            const center = box.getCenter(new THREE.Vector3());
+            const size = box.getSize(new THREE.Vector3());
+            this.templates.set(name, {
+              scene,
+              size,
+              offset: new THREE.Vector3(-center.x, -box.min.y, -center.z),
+            });
+            complete();
+          },
+          undefined,
+          (error) => {
+            window.clearTimeout(timer);
+            if (done) return;
+            console.warn(`模型 ${name} 加载失败: ${String(error)}`);
+            complete(attempt === 0 ? loadOne(name, 1) : undefined);
+          },
+        );
+      });
 
+    const names = Array.from(new Set<ModelName>([...USED_MODELS, PLAYER_CAR]));
+    this.loadPromise = Promise.all(names.map((name) => loadOne(name, 0))).then(
+      () => undefined,
+    );
     return this.loadPromise;
   }
 
@@ -323,13 +329,16 @@ export class AssetLoader {
     if (template) return template;
     // 玩家车必须在场，不能占位
     if (name === PLAYER_CAR) throw new Error(`玩家车模型 ${name} 尚未加载`);
-    // 装饰模型加载失败/超时：用 1×1×1 占位块兜底，避免整局卡在场景构建
-    console.warn(`模型 ${name} 缺失，使用占位块`);
+    // 装饰模型最终仍失败：只保留不可见的 1×1×1 几何体，让场景少个摆件即可。
+    // 绝不能渲染这个方块——调用方会按目标高度放大它，线上就变成巨型灰块。
+    console.warn(`模型 ${name} 缺失，已跳过该摆件`);
     const placeholder = new THREE.Group();
-    placeholder.add(new THREE.Mesh(
+    const fallback = new THREE.Mesh(
       new THREE.BoxGeometry(1, 1, 1),
-      new THREE.MeshStandardMaterial({ color: 0xcccccc }),
-    ));
+      new THREE.MeshStandardMaterial({ color: 0x3a3f45 }),
+    );
+    fallback.visible = false;
+    placeholder.add(fallback);
     return {
       scene: placeholder,
       size: new THREE.Vector3(1, 1, 1),
