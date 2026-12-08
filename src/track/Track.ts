@@ -1,11 +1,9 @@
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
-import vertexShader from '../shaders/track.vert.glsl?raw';
-import fragmentShader from '../shaders/track.frag.glsl?raw';
 import { GAME_CONFIG } from '../config/game';
-import { TRACK_CONTROL_POINTS } from '../config/trackLayout';
-import { AssetLoader } from '../core/AssetLoader';
-import { Scenery } from './Scenery';
+import { getMap, LAYOUTS, type MapId, type MapTheme } from '../config/maps';
+import { getRoadTexture } from '../core/ProceduralTextures';
+import { buildProceduralScenery } from './ProceduralScenery';
 
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -14,45 +12,80 @@ export interface TrackSample {
   tangent: THREE.Vector3;
 }
 
-/** 闭合环岛赛道：样条生成路面 + 检查点 + 脱界回正 */
+/** 闭合赛道：样条生成路面 + 检查点 + 脱界回正，支持运行时换图 */
 export class Track {
   readonly group = new THREE.Group();
-  readonly curve: THREE.CatmullRomCurve3;
+  curve!: THREE.CatmullRomCurve3;
   readonly samples: TrackSample[] = [];
   readonly checkpoints: THREE.Vector3[] = [];
+  scenery!: ReturnType<typeof buildProceduralScenery>;
 
-  private readonly uniforms = {
-    uTime: { value: 0 },
-    uRepeat: { value: GAME_CONFIG.track.uvRepeat },
-    // Kenney 沥青铺在上层：底层改成接近沥青的浅灰，即使弯道拼块贴合处
-    // 有极细缝隙透出也不会形成明显黑线/闪烁。
-    uBaseColor: { value: new THREE.Color(0x878d93) }, // 旧值 0x9aa0a6：中性灰沥青
-    uFlowColor: { value: new THREE.Color(0x7c8288) }, // 旧值 0x8b9298
-  };
+  private currentMapId: MapId = 'city';
+  private currentTheme: MapTheme = getMap('city');
+  private currentWidth = getMap('city').width;
+  private roadTexture: THREE.Texture | null = null;
 
-  private readonly halfWidth = GAME_CONFIG.track.width / 2;
+  get mapId(): MapId {
+    return this.currentMapId;
+  }
 
-  constructor() {
-    // 真实赛道轮廓（LibreCorsa 的 okayama 赛道 2D 路线等比缩放）：
-    // 长直道 + 高速弯 + 发卡弯 + S 弯，不再是简单的圆形环岛。
-    // 用 centripetal 类型的 CatmullRom 避免急弯处自交（比 uniform 更稳定）。
-    const controlPoints = TRACK_CONTROL_POINTS.map(
+  get theme(): MapTheme {
+    return this.currentTheme;
+  }
+
+  get width(): number {
+    return this.currentWidth;
+  }
+
+  constructor(mapId: MapId = 'city') {
+    this.loadMap(mapId);
+  }
+
+  /** 运行时切换地图：重建曲线/采样/路面/检查点/场景，并释放上一张图的 GPU 资源 */
+  loadMap(id: MapId): void {
+    const theme = getMap(id);
+    this.currentMapId = theme.id;
+    this.currentTheme = theme;
+    this.currentWidth = theme.width;
+
+    this.disposeVisuals();
+
+    // 控制点全部位于 y=0 平面；centripetal 避免急弯处自交。
+    const controlPoints = LAYOUTS[theme.id].points.map(
       ([x, z]) => new THREE.Vector3(x, 0, z),
     );
     this.curve = new THREE.CatmullRomCurve3(controlPoints, true, 'centripetal', 0.5);
 
+    this.samples.length = 0;
+    this.checkpoints.length = 0;
     this.buildSamples();
     this.buildRoad();
     this.buildCheckpoints();
 
-    // 视觉层：用 Kenney 低模素材替换原来的霓虹路缘与石柱。
-    // 样条、检查点坐标、物理边界等逻辑完全不受影响。
-    this.scenery = new Scenery(this);
+    this.scenery = buildProceduralScenery(this, theme);
     this.group.add(this.scenery.group);
   }
 
-  /** Kenney 低模场景（地面/路面/路缘/护栏/装饰/远景） */
-  readonly scenery: Scenery;
+  /** 移除旧路面与旧场景：场景自身负责其内部素材，这里处理路面与 group 子节点 */
+  private disposeVisuals(): void {
+    if (this.scenery) {
+      this.group.remove(this.scenery.group);
+      this.scenery.dispose();
+    }
+    for (const child of [...this.group.children]) {
+      this.group.remove(child);
+      child.traverse((object) => {
+        if (!(object instanceof THREE.Mesh)) return;
+        object.geometry.dispose();
+        const materials = Array.isArray(object.material) ? object.material : [object.material];
+        for (const material of materials) material.dispose();
+      });
+    }
+    if (this.roadTexture) {
+      this.roadTexture.dispose();
+      this.roadTexture = null;
+    }
+  }
 
   /** 按弧长均匀采样，供定位、回正与检查点使用 */
   private buildSamples(): void {
@@ -66,25 +99,25 @@ export class Track {
     }
   }
 
-  /** 路面网格：沿样条铺带状 BufferGeometry，并把 uv 传给 shader */
+  /** 路面网格：沿样条铺带状 BufferGeometry，用主题贴图材质并保留 uv 重复 */
   private buildRoad(): void {
     const count = GAME_CONFIG.track.samples;
     const positions: number[] = [];
     const uvs: number[] = [];
     const indices: number[] = [];
+    const halfWidth = this.width / 2;
 
     for (let i = 0; i <= count; i++) {
       const t = i / count;
       const sample = this.samples[i % count];
       const side = new THREE.Vector3().crossVectors(sample.tangent, UP).normalize();
 
-      // 略沉到 Kenney 沥青路面之下：shader 保留作底层能量纹路（Q1 考点），
-      // 视觉主体交给 Scenery 的沥青拼块，缝隙处会透出流光。
+      // 略沉到平面之下，避免与起跑线/加速带贴花产生 z-fighting。
       positions.push(
-        sample.point.x - side.x * this.halfWidth, -0.05, sample.point.z - side.z * this.halfWidth,
+        sample.point.x - side.x * halfWidth, -0.05, sample.point.z - side.z * halfWidth,
       );
       positions.push(
-        sample.point.x + side.x * this.halfWidth, -0.05, sample.point.z + side.z * this.halfWidth,
+        sample.point.x + side.x * halfWidth, -0.05, sample.point.z + side.z * halfWidth,
       );
       uvs.push(0, t, 1, t);
     }
@@ -103,10 +136,18 @@ export class Track {
     geometry.setIndex(indices);
     geometry.computeVertexNormals();
 
-    const material = new THREE.ShaderMaterial({
-      vertexShader,
-      fragmentShader,
-      uniforms: this.uniforms,
+    // 贴图由缓存提供，这里克隆一份供本图独占，切换地图时可安全释放。
+    const texture = getRoadTexture(this.theme.roadStyle).clone();
+    texture.wrapS = THREE.RepeatWrapping;
+    texture.wrapT = THREE.RepeatWrapping;
+    texture.repeat.set(1, GAME_CONFIG.track.uvRepeat);
+    texture.needsUpdate = true;
+    this.roadTexture = texture;
+
+    const material = new THREE.MeshStandardMaterial({
+      map: texture,
+      roughness: 0.9,
+      metalness: 0,
       side: THREE.DoubleSide,
     });
 
@@ -122,9 +163,6 @@ export class Track {
       const sample = this.samples[Math.floor((i / count) * this.samples.length)];
       const point = sample.point;
       this.checkpoints.push(point.clone());
-
-      // 用户反馈：赛道中间横穿的浅色细杆（overhead 门架被压成横杆）与赛道错位、观感突兀。
-      // 移除门架视觉，仅保留 checkpoints[] 坐标判定——车辆驾驶/圈数逻辑完全不变。
     }
   }
 
@@ -212,9 +250,8 @@ export class Track {
     body.angularVelocity.set(0, 0, 0);
   }
 
-  /** 每帧推进 shader 时间，驱动流光与草叶风动画 */
+  /** 每帧推进场景动画（由并行实现的程序化场景提供） */
   update(dt: number): void {
-    this.uniforms.uTime.value += dt;
     this.scenery.update(dt);
   }
 }

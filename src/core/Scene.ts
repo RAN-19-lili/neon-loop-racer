@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Sky, TIME_PRESETS } from './Sky';
 import { EnvCapture } from './EnvCapture';
 import { PostPipeline } from '../effects/PostPipeline';
+import type { MapTheme } from '../config/maps';
 
 /**
  * 场景 / 相机 / 渲染器 / 灯光 / 时钟 的统一入口。
@@ -14,6 +15,10 @@ export class SceneCore {
   readonly clock = new THREE.Clock();
   readonly sky = new Sky();
   private readonly post: PostPipeline;
+  private hemiLight!: THREE.HemisphereLight;
+  private sunLight!: THREE.DirectionalLight;
+  private fillLight!: THREE.DirectionalLight;
+  private rimLight!: THREE.DirectionalLight;
   private lastWidth = 0;
   private lastHeight = 0;
 
@@ -67,9 +72,11 @@ export class SceneCore {
     // 任务 A 旧值：半球光 1.5 / 冷补光 0.45 / 轮廓光 0.35；主光暂留 3.0，先看预览再决定是否降到 2.7
     const env = TIME_PRESETS.day;
     const hemi = new THREE.HemisphereLight(env.hemiSky, env.hemiGround, 1.2);
+    this.hemiLight = hemi;
     this.scene.add(hemi);
 
     const sun = new THREE.DirectionalLight(env.sun, 3.0);
+    this.sunLight = sun;
     sun.position.set(...env.sunDir);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
@@ -85,11 +92,25 @@ export class SceneCore {
     // 弱冷色补光：勾出背光侧轮廓，强度克制避免冲淡白天场景
     const fill = new THREE.DirectionalLight(0x9fc4ff, 0.30);
     fill.position.set(-70, 45, -60);
+    this.fillLight = fill;
     this.scene.add(fill);
     // 反向轮廓光：与主光拉开角度，让车身从地面/背景里分离
     const rim = new THREE.DirectionalLight(0xffe8c8, 0.25);
     rim.position.set(-30, 25, 90);
+    this.rimLight = rim;
     this.scene.add(rim);
+  }
+
+  /** 按地图主题同步天空、雾、背景与灯光，四图切换时氛围一致 */
+  applyTheme(theme: MapTheme): void {
+    this.sky.applyTheme(theme);
+    this.scene.background = new THREE.Color(theme.fog);
+    this.scene.fog = new THREE.FogExp2(theme.fog, theme.fogDensity);
+    this.hemiLight.color.setHex(theme.skyBottom);
+    this.hemiLight.groundColor.setHex(theme.fog);
+    this.sunLight.color.setHex(0xfff4d6);
+    this.fillLight.color.setHex(theme.skyTop);
+    this.rimLight.color.setHex(theme.accent);
   }
 
   private handleResize = (): void => {

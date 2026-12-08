@@ -1,6 +1,7 @@
 import './ui.css';
 import { MiniMap, type MapCar } from './MiniMap';
 import { DIFFICULTIES, type AiDifficulty } from '../config/game';
+import { MAPS, MAP_ORDER, type MapId } from '../config/maps';
 import type { ScoreEntry } from '../net/Leaderboard';
 
 export interface HudData {
@@ -45,6 +46,7 @@ export class UI {
   onResume?: () => void;
   onQuit?: () => void;
   onDifficultyChange?: (difficulty: AiDifficulty) => void;
+  onMapChange?: (mapId: MapId) => void;
   onQualityChange?: (high: boolean) => void;
   onAudioChange?: (muted: boolean) => void;
   onCreateRoom?: () => void;
@@ -82,9 +84,11 @@ export class UI {
   private readonly joinRoomBtn: HTMLButtonElement;
   private readonly leaveRoomBtn: HTMLButtonElement;
   private readonly difficultyButtons: HTMLElement[] = [];
+  private readonly mapButtons: HTMLElement[] = [];
   private toastTimer = 0;
   private lapFlashTimer = 0;
   private difficulty: AiDifficulty = 'normal';
+  private mapId: MapId = 'city';
 
   constructor(root: HTMLElement) {
     root.innerHTML = `
@@ -95,6 +99,11 @@ export class UI {
           <div class="difficulty-title">选择 AI 难度</div>
           <div class="difficulty-row" id="difficultyRow"></div>
           <p class="difficulty-desc" id="difficultyDesc"></p>
+        </div>
+        <div class="difficulty-select">
+          <div class="difficulty-title">选择赛道</div>
+          <div class="difficulty-row" id="mapRow"></div>
+          <p class="difficulty-desc" id="mapDesc"></p>
         </div>
         <p class="hint">WASD / 方向键 驾驶　Shift 手刹漂移　空格 氮气加速　R 回正　ESC 暂停</p>
         <p class="best" id="menuBest"></p>
@@ -163,6 +172,10 @@ export class UI {
           <div class="difficulty-row small" id="settingsDifficultyRow"></div>
         </div>
         <div class="setting-row">
+          <span>赛道</span>
+          <div class="difficulty-row small" id="settingsMapRow"></div>
+        </div>
+        <div class="setting-row">
           <span>画质</span>
           <div class="setting-buttons">
             <button class="quality-btn" data-quality="high">高</button>
@@ -217,9 +230,11 @@ export class UI {
     this.joinRoomBtn = this.el('joinRoomBtn') as HTMLButtonElement;
     this.leaveRoomBtn = this.el('leaveRoomBtn') as HTMLButtonElement;
 
-    // 难度按钮：主菜单 + 设置面板各一组，共享状态
+    // 难度 / 赛道按钮：主菜单 + 设置面板各一组，共享状态
     this.buildDifficultyButtons('difficultyRow');
     this.buildDifficultyButtons('settingsDifficultyRow');
+    this.buildMapButtons('mapRow');
+    this.buildMapButtons('settingsMapRow');
 
     this.el('startBtn').addEventListener('click', () => this.onStart?.());
     this.createRoomBtn.addEventListener('click', () => this.onCreateRoom?.());
@@ -251,6 +266,7 @@ export class UI {
       });
     });
     this.setDifficulty(this.difficulty);
+    this.setMap(this.mapId);
   }
 
   private buildDifficultyButtons(rowId: string): void {
@@ -276,6 +292,37 @@ export class UI {
       btn.classList.toggle('active', btn.dataset.difficulty === difficulty);
     });
     this.el('difficultyDesc').textContent = DIFFICULTIES[difficulty].desc;
+  }
+
+  private buildMapButtons(rowId: string): void {
+    const row = this.el(rowId);
+    MAP_ORDER.forEach((id) => {
+      const btn = document.createElement('button');
+      btn.className = 'difficulty-btn';
+      btn.textContent = MAPS[id].name;
+      btn.dataset.map = id;
+      btn.addEventListener('click', () => {
+        this.setMap(id);
+        this.onMapChange?.(id);
+      });
+      row.appendChild(btn);
+      this.mapButtons.push(btn);
+    });
+  }
+
+  /** 同步赛道选中态与说明（两组按钮按 data-map 一起更新） */
+  setMap(mapId: MapId): void {
+    this.mapId = mapId;
+    this.mapButtons.forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.map === mapId);
+    });
+    this.el('mapDesc').textContent = MAPS[mapId].desc;
+    this.miniMap.setTrack(mapId);
+  }
+
+  /** 赛道切换后同步小地图底图与标题 */
+  updateMiniMapTrack(mapId: MapId): void {
+    this.miniMap.setTrack(mapId);
   }
 
   /** 同步声音按钮选中态 */
