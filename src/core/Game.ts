@@ -441,15 +441,8 @@ export class Game {
         outside.normalize();
         this.vehicle.body.position.x = sample.point.x + outside.x * (softLimit + 0.08);
         this.vehicle.body.position.z = sample.point.z + outside.z * (softLimit + 0.08);
-        const outwardSpeed = this.vehicle.body.velocity.x * outside.x
-          + this.vehicle.body.velocity.z * outside.z;
-        if (outwardSpeed > 0) {
-          this.vehicle.body.velocity.x -= outside.x * outwardSpeed * 1.05;
-          this.vehicle.body.velocity.z -= outside.z * outwardSpeed * 1.05;
-        }
-        const push = Math.min(1.6, (distance - softLimit) * 3.5);
-        this.vehicle.body.velocity.x -= outside.x * push;
-        this.vehicle.body.velocity.z -= outside.z * push;
+        // 只钳制位置，不再每帧反射/回推速度：否则贴墙时朝外分量会被反复消掉，
+        // 玩家感觉像被瞬间刹停。减速只在首次接触时由 slowDownAtBarrier() 施加。
         this.vehicle.syncMesh(0);
       }
       if (!this.barrierTouching) {

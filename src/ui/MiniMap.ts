@@ -1,3 +1,4 @@
+import { GAME_CONFIG } from '../config/game';
 import { LAYOUTS, MAPS, type MapId } from '../config/maps';
 
 /** 路线图上的一辆车 */
@@ -56,6 +57,8 @@ export class MiniMap {
     );
     this.offsetX = this.width / 2 - ((minX + maxX) / 2) * this.scale;
     this.offsetY = (this.height - 18) / 2 + ((minZ + maxZ) / 2) * this.scale;
+    // 菜单里 render() 不会逐帧调用；切图时立即重画，避免缩略图停留在上一张赛道。
+    this.render([], 1, GAME_CONFIG.totalLaps);
   }
 
   /** 世界 XZ → 画布像素（z 取反，因为画布 y 向下） */
