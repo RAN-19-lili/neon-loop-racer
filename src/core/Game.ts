@@ -209,7 +209,9 @@ export class Game {
     let driveInput: DriveInput | null = null;
 
     if (this.state === 'countdown') {
-      this.vehicle.clearInput();
+      // 发车前彻底冻结车辆：清零速度与角速度，避免上一局惯性或物理沉降
+      // 让赛车在倒计时里就"自己跑起来"，同时保持输入为空。
+      this.vehicle.stop();
       this.countdown -= dt;
       const shown = Math.ceil(this.countdown);
       if (shown !== this.lastCountdownShown) {
@@ -237,8 +239,8 @@ export class Game {
       }
     }
 
-    // 暂停 / 结算 / 菜单：物理与 AI 全部冻结
-    const active = this.state === 'countdown' || this.state === 'racing';
+    // 倒计时期间车辆已强制停止，不再推进刚体；暂停 / 结算 / 菜单同样冻结物理与 AI
+    const active = this.state === 'racing';
 
     if (this.state === 'racing') {
       driveInput = this.readInput();
@@ -447,7 +449,7 @@ export class Game {
       }
       if (!this.barrierTouching) {
         this.vehicle.slowDownAtBarrier();
-        this.ui.showToast('撞上路障，速度骤降');
+        this.ui.showToast('撞上路障，速度降低');
         this.barrierTouching = true;
       }
     } else {
@@ -583,6 +585,21 @@ export class Game {
     this.state = 'countdown';
     this.countdown = GAME_CONFIG.countdownSeconds;
     this.ui.showHud();
+    // HUD 平时只在 racing 分支刷新；重开时显式写零，避免沿用上一局的残速读数
+    this.ui.updateHud({
+      speedKmh: 0,
+      lap: 1,
+      totalLaps: GAME_CONFIG.totalLaps,
+      time: 0,
+      lapTime: 0,
+      bestLap: this.bestLap,
+      rank: this.calculateRank(),
+      totalRacers: this.totalRacers,
+      gear: 0,
+      nitroCharges: 0,
+      nitroActive: false,
+      boosting: false,
+    });
     this.ui.showCountdown(String(this.countdown));
   }
 

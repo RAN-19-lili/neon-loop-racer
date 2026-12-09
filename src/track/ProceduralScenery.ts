@@ -858,11 +858,18 @@ function addEgypt(ctx: BuildContext): void {
     flatShading: true,
   });
   const capMaterial = std(ctx.lib, 'pyramid-cap', 0xf2c440, { metalness: 0.7, roughness: 0.3 });
-  const pyramidSpots = makeSpots(ctx.track, ctx.rnd, 8, 80, 180, 45);
+  // 金字塔底座直径远大于撒点时的固定 clearance：按每座金字塔的实际半径留净空，
+  // 避免庞大基座紧贴赛道、在视角里挡住前方路线。
+  const halfWidth = ctx.track.width / 2;
   const pyramidGeometry = ctx.resources.geo(new THREE.ConeGeometry(1, 1, 4));
-  pyramidSpots.forEach((spot) => {
-    const height = 70 + ctx.rnd() * 80;
-    const radius = height * 0.95;
+  const pyramids = makeSpots(ctx.track, ctx.rnd, 32, 70, 190, 45)
+    .map((spot) => {
+      const height = 60 + ctx.rnd() * 60;
+      return { spot, height, radius: height * 0.85 };
+    })
+    .filter(({ spot, radius }) => distanceToTrack(ctx.track, spot.x, spot.z) >= halfWidth + radius + 20)
+    .slice(0, 8);
+  pyramids.forEach(({ spot, height, radius }) => {
     ctx.batch.add(pyramidGeometry, pyramidMaterial, trs(spot.x, spot.y + height / 2 - 2, spot.z, spot.yaw + Math.PI / 4, radius, height, radius));
     ctx.batch.add(pyramidGeometry, capMaterial, trs(spot.x, spot.y + height - 4, spot.z, spot.yaw + Math.PI / 4, radius * 0.1, height * 0.1, radius * 0.1));
   });
