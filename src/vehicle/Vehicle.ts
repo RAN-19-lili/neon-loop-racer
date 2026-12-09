@@ -331,8 +331,8 @@ export class Vehicle {
   }
 
   /**
-   * 撞上路障：骤降车速、不反弹也不回正。车停在障碍旁，
-   * 玩家需自己倒车或转向绕开（符合真实驾驶的碰撞惩罚）。
+   * 撞上路障：整体车速按 barrierSlow 保留，只做轻微惩罚；
+   * 软墙反射已单独减弱，车辆可继续贴墙滑行，不会瞬间停住。
    */
   slowDownAtBarrier(): void {
     const keep = GAME_CONFIG.vehicle.barrierSlow;
