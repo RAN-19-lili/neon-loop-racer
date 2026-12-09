@@ -57,6 +57,8 @@ export class Game {
   private lastNitroActive = false;
   /** 软墙接触边沿：只在第一次撞路障时骤降速与提示，避免每帧重复惩罚 */
   private barrierTouching = false;
+  /** 排行榜请求序号：快速切图时丢弃旧地图的迟到响应 */
+  private lbRequestSeq = 0;
   /** 已完赛 AI 计数：结算名次按冲线先后，不按圈内进度 */
   private aiFinishCount = 0;
   private readonly aiFinishedFlags: boolean[] = Array.from(
@@ -167,9 +169,12 @@ export class Game {
     this.bindKeys();
   }
 
-  /** 异步拉取排行榜并渲染；后端不可用时 UI 显示离线提示，不影响游戏 */
+  /** 异步拉取当前地图的排行榜；后端不可用时 UI 显示离线提示，不影响游戏 */
   private refreshLeaderboard(): void {
-    void fetchLeaderboard(10).then((items) => {
+    const mapId = runtimeConfig.mapId;
+    const seq = ++this.lbRequestSeq;
+    void fetchLeaderboard(10, mapId).then((items) => {
+      if (seq !== this.lbRequestSeq || mapId !== runtimeConfig.mapId) return;
       this.ui.renderLeaderboard(items ?? [], items !== null);
     });
   }
@@ -576,6 +581,7 @@ export class Game {
         rank,
         totalRacers,
         difficulty: runtimeConfig.difficulty,
+        mapId: runtimeConfig.mapId,
       });
     }
   }
@@ -655,6 +661,7 @@ export class Game {
     this.bestLap = this.loadBest();
     this.resetRace();
     this.ui.showMenu(this.bestLap);
+    this.refreshLeaderboard();
     this.ui.showToast(`已切换赛道：${MAPS[mapId].name}`);
   }
 

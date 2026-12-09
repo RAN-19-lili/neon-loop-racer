@@ -714,24 +714,28 @@ function addCityBridge(ctx: BuildContext, t: number, color: number): void {
   const spire = ctx.resources.geo(new THREE.ConeGeometry(1, 1, 8));
   const finial = ctx.resources.geo(new THREE.SphereGeometry(0.45, 10, 8));
 
+  // 塔桥外移：旧版塔心只离中心线 11.2m，塔身几乎贴住路缘并穿过护栏。
+  // 现在塔身与拱脚都退到赛道外，桥面同步加宽，保留塔桥轮廓但不挡行驶视线。
+  const towerOffset = halfWidth + 12;
   for (const sideSign of [-1, 1]) {
-    const x = f.point.x + f.side.x * sideSign * (halfWidth + 4.2);
-    const z = f.point.z + f.side.z * sideSign * (halfWidth + 4.2);
-    ctx.batch.add(tower, stone, trs(x, f.point.y + 18, z, f.yaw, 7, 36, 9));
-    ctx.batch.add(spire, dark, trs(x, f.point.y + 42, z, f.yaw, 1.6, 7, 1.6));
-    ctx.batch.add(finial, gold, trs(x, f.point.y + 46, z, f.yaw));
+    const x = f.point.x + f.side.x * sideSign * towerOffset;
+    const z = f.point.z + f.side.z * sideSign * towerOffset;
+    ctx.batch.add(tower, stone, trs(x, f.point.y + 14, z, f.yaw, 5, 28, 7));
+    ctx.batch.add(spire, dark, trs(x, f.point.y + 31, z, f.yaw, 1.4, 6, 1.4));
+    ctx.batch.add(finial, gold, trs(x, f.point.y + 35, z, f.yaw));
   }
-  const arch = ctx.resources.geo(new THREE.TorusGeometry(halfWidth + 2, 0.85, 8, 28, Math.PI));
+  const arch = ctx.resources.geo(new THREE.TorusGeometry(towerOffset - 1.5, 0.85, 8, 28, Math.PI));
   ctx.batch.add(arch, dark, trs(f.point.x, f.point.y + 4.5, f.point.z, f.yaw, 1, 0.62, 1));
-  ctx.batch.add(tower, stone, trs(f.point.x, f.point.y + 21, f.point.z, f.yaw, halfWidth * 2 + 10, 8, 6));
+  ctx.batch.add(tower, stone, trs(f.point.x, f.point.y + 18, f.point.z, f.yaw, towerOffset * 2 + 3, 8, 6));
 }
 
 function addCity(ctx: BuildContext): void {
   const kinds = ['glass', 'office', 'modern', 'glass'];
-  const buildings = makeSpots(ctx.track, ctx.rnd, 42, 20, 100, 14);
+  // 高楼按最大半宽留足净空，并压低最高楼，避免从弯道内侧切入第一人称视线。
+  const buildings = makeSpots(ctx.track, ctx.rnd, 42, 24, 100, 22);
   buildings.forEach((spot, i) => {
     const width = 14 + ctx.rnd() * 16;
-    const height = 26 + ctx.rnd() * 60;
+    const height = 26 + ctx.rnd() * 42;
     const depth = 14 + ctx.rnd() * 16;
     const kind = kinds[i % kinds.length];
     addFacadeBuilding(ctx, spot, width, height, depth, kind, kind === 'glass' ? 0x5f7fa8 : 0x9aa0aa);
@@ -769,7 +773,8 @@ function addCity(ctx: BuildContext): void {
 }
 
 function addAegean(ctx: BuildContext): void {
-  const houseSpots = makeSpots(ctx.track, ctx.rnd, 44, 12, 82, 8);
+  // 民居最大半宽约 7m；原 8m clearance 在弯道会让墙面几乎贴到路缘。
+  const houseSpots = makeSpots(ctx.track, ctx.rnd, 44, 18, 82, 14);
   const wallMaterial = std(ctx.lib, 'facade-aegean', 0xffffff, { map: getFacadeTexture('aegean'), roughness: 0.9 });
   const whiteMaterial = std(ctx.lib, 'aegean-white', 0xf7f6f2, { roughness: 0.9 });
   const blueMaterial = std(ctx.lib, 'aegean-blue', 0x2a64c0, { roughness: 0.45 });
@@ -800,7 +805,7 @@ function addAegean(ctx: BuildContext): void {
   });
 
   const palm = createPalmGeometries(ctx);
-  const palmSpots = makeSpots(ctx.track, ctx.rnd, 18, 20, 95, 8);
+  const palmSpots = makeSpots(ctx.track, ctx.rnd, 18, 24, 95, 12);
   palmSpots.forEach((spot) => addPalm(ctx, spot, 0.85 + ctx.rnd() * 0.5, palm));
 
   const windmillSpots = makeSpots(ctx.track, ctx.rnd, 5, 45, 135, 20);
