@@ -12,7 +12,7 @@
  *
  * 接口：
  *   GET  /api/health              健康检查
- *   GET  /api/leaderboard?limit=10&difficulty=  排行榜（按总用时升序）
+ *   GET  /api/leaderboard?limit=10&mapId=&difficulty=  排行榜（按地图隔离，按总用时升序）
  *   POST /api/scores              提交成绩 JSON
  *   GET  /api/stats               统计：总场次 / 完赛数 / 最快圈
  *   OPTIONS *                    CORS 预检
@@ -43,7 +43,16 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_scores_total ON scores(total_ms);
 `);
 
+// 幂等迁移：旧库没有 map_id，历史记录保持 NULL，不混入任何地图分榜。
+// 新增成绩写入时一定带 mapId，因此四张地图从此各自独立。
+const scoreColumns = db.prepare('PRAGMA table_info(scores)').all();
+if (!scoreColumns.some((column) => column.name === 'map_id')) {
+  db.exec('ALTER TABLE scores ADD COLUMN map_id TEXT');
+}
+db.exec('CREATE INDEX IF NOT EXISTS idx_scores_map_total ON scores(map_id, total_ms)');
+
 const PORT = Number(process.env.PORT) || 4000;
+const VALID_MAPS = new Set(['city', 'aegean', 'egypt', 'snow']);
 
 /* ------------------------------ 工具函数 ------------------------------ */
 const send = (res, status, body) => {
@@ -72,26 +81,35 @@ const readBody = (req) => new Promise((resolve, reject) => {
 /* ------------------------------ 数据表操作 ------------------------------ */
 function insertScore(d) {
   const stmt = db.prepare(`
-    INSERT INTO scores (player, total_ms, best_lap_ms, rank, total_racers, difficulty)
-    VALUES (?, ?, ?, ?, ?, ?)
+    INSERT INTO scores (player, total_ms, best_lap_ms, rank, total_racers, difficulty, map_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
   `);
   const info = stmt.run(
-    d.player, d.totalMs, d.bestLapMs, d.rank, d.totalRacers, d.difficulty,
+    d.player, d.totalMs, d.bestLapMs, d.rank, d.totalRacers, d.difficulty, d.mapId ?? null,
   );
   return Number(info.lastInsertRowid);
 }
 
-function leaderboard(limit, difficulty) {
-  const rows = difficulty
-    ? db.prepare(`SELECT * FROM scores WHERE difficulty = ? ORDER BY total_ms ASC LIMIT ?`)
-        .all(difficulty, limit)
-    : db.prepare(`SELECT * FROM scores ORDER BY total_ms ASC LIMIT ?`).all(limit);
-  // 名义排名：即使按难度过滤，名次也用全榜总用时计算，保持全局可比
+function leaderboard(limit, difficulty, mapId) {
+  const where = [];
+  const args = [];
+  if (VALID_MAPS.has(mapId)) {
+    // 只显示本图成绩；旧记录 map_id 为 NULL，不混入任何分榜。
+    where.push('map_id = ?');
+    args.push(mapId);
+  }
+  if (difficulty) {
+    where.push('difficulty = ?');
+    args.push(difficulty);
+  }
+  args.push(limit);
+  const sql = `SELECT * FROM scores${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY total_ms ASC LIMIT ?`;
+  const rows = db.prepare(sql).all(...args);
   return rows.map((r, i) => ({
     id: r.id, rank: i + 1, player: r.player,
     totalMs: r.total_ms, bestLapMs: r.best_lap_ms,
     finishRank: r.rank, totalRacers: r.total_racers,
-    difficulty: r.difficulty, createdAt: r.created_at,
+    difficulty: r.difficulty, mapId: r.map_id ?? null, createdAt: r.created_at,
   }));
 }
 
@@ -125,7 +143,11 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && url.pathname === '/api/leaderboard') {
       const limit = Math.max(1, Math.min(50, Number(url.searchParams.get('limit')) || 10));
       const difficulty = url.searchParams.get('difficulty') || '';
-      return send(res, 200, { ok: true, limit, difficulty: difficulty || null, items: leaderboard(limit, difficulty) });
+      const mapId = url.searchParams.get('mapId') || '';
+      return send(res, 200, {
+        ok: true, limit, difficulty: difficulty || null, mapId: mapId || null,
+        items: leaderboard(limit, difficulty, mapId),
+      });
     }
 
     if (req.method === 'GET' && url.pathname === '/api/stats') {
@@ -143,7 +165,9 @@ const server = http.createServer(async (req, res) => {
       if (![totalMs, bestLapMs, rank, totalRacers].every(Number.isFinite) || totalMs <= 0 || bestLapMs <= 0) {
         return send(res, 400, { ok: false, error: '成绩字段无效' });
       }
-      const id = insertScore({ player, totalMs, bestLapMs, rank, totalRacers, difficulty });
+      // 新客户端总是带 mapId；旧客户端不传时存 NULL，不进入任何地图分榜。
+      const mapId = typeof body.mapId === 'string' && VALID_MAPS.has(body.mapId) ? body.mapId : null;
+      const id = insertScore({ player, totalMs, bestLapMs, rank, totalRacers, difficulty, mapId });
       return send(res, 201, { ok: true, id });
     }
 

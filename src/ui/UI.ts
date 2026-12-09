@@ -124,7 +124,7 @@ export class UI {
           <p class="mp-hint" id="mpHint">创建房间后把房间码发给同学，加入同一房间即可同场竞速（输完房间码按回车也可加入）</p>
         </div>
         <div class="leaderboard" id="leaderboard">
-          <div class="lb-title">🏆 全球排行榜 <span id="lbStatus"></span></div>
+          <div class="lb-title"><span id="lbTitle">🏆 排行榜</span> <span id="lbStatus"></span></div>
           <div class="lb-head"><span>名次</span><span>车手</span><span>总用时</span><span>最快圈</span></div>
           <div class="lb-list" id="lbList"><div class="lb-empty">加载中…</div></div>
         </div>
@@ -317,6 +317,7 @@ export class UI {
       btn.classList.toggle('active', btn.dataset.map === mapId);
     });
     this.el('mapDesc').textContent = MAPS[mapId].desc;
+    this.el('lbTitle').textContent = `🏆 ${MAPS[mapId].name}排行榜`;
     this.miniMap.setTrack(mapId);
   }
 

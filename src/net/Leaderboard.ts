@@ -16,6 +16,8 @@ export interface ScoreEntry {
   finishRank: number;
   totalRacers: number;
   difficulty: string;
+  /** 旧后端/旧记录可能没有该字段 */
+  mapId?: string | null;
   createdAt: string;
 }
 
@@ -26,6 +28,7 @@ export interface ScoreSubmit {
   rank: number;
   totalRacers: number;
   difficulty: string;
+  mapId: string;
 }
 
 declare global {
@@ -82,9 +85,16 @@ export async function submitScore(score: ScoreSubmit): Promise<number | null> {
   return data?.id ?? null;
 }
 
-/** 拉取排行榜；后端不可用时返回 null（用于区分「离线」与「空榜」） */
-export async function fetchLeaderboard(limit = 10): Promise<ScoreEntry[] | null> {
-  const data = await request<{ items: ScoreEntry[] }>(`/api/leaderboard?limit=${limit}`);
+/** 拉取指定地图的排行榜；后端不可用时返回 null（用于区分「离线」与「空榜」） */
+export async function fetchLeaderboard(
+  limit = 10,
+  mapId?: string,
+  difficulty?: string,
+): Promise<ScoreEntry[] | null> {
+  const query = new URLSearchParams({ limit: String(limit) });
+  if (mapId) query.set('mapId', mapId);
+  if (difficulty) query.set('difficulty', difficulty);
+  const data = await request<{ items: ScoreEntry[] }>(`/api/leaderboard?${query}`);
   return data ? data.items : null;
 }
 
