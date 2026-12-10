@@ -17,7 +17,9 @@ export const snowUniforms: Record<string, THREE.IUniform> = {
   uSnowEdge: { value: 0.14 },
   uSnowColor: { value: new THREE.Color(0xeaf1ff) },
   uSnowRoughness: { value: 0.86 },
-  uSnowDepth: { value: 0.3 },
+  // 地面基准 y=-0.12，路面 y=0.015；积雪厚度必须小于 0.135，
+  // 否则隆起会穿过沥青把赛道“埋住”。这里留足余量，只做薄雪景。
+  uSnowDepth: { value: 0.08 },
   uSnowBumpScale: { value: 0.12 },
   uSnowBumpStrength: { value: 0.55 },
   uSparkle: { value: 0.42 },
