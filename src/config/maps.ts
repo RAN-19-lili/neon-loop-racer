@@ -200,7 +200,7 @@ export const MAPS: Record<MapId, MapTheme> = {
   },
 };
 
-export const MAP_ORDER: MapId[] = ['city', 'aegean', 'egypt', 'snow', 'cyber'];
+export const MAP_ORDER: MapId[] = ['cyber', 'snow', 'city', 'aegean', 'egypt'];
 
 export function getMap(id: MapId): MapTheme {
   return MAPS[id] ?? MAPS.city;
