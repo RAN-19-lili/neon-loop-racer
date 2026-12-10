@@ -17,6 +17,9 @@ import { Multiplayer } from '../net/Multiplayer';
 import { RemoteCars } from '../net/RemoteCars';
 import { createRain } from '../cyber/engine/rain';
 import { shared as cyberShared } from '../cyber/gen/materials';
+import { createSnow, type SnowSystem } from '../effects/Snow';
+import { createSnowAudio, type SnowAudioSystem } from '../effects/SnowAudio';
+import { snowShared } from '../effects/SnowGround';
 
 type GameState = 'menu' | 'countdown' | 'racing' | 'paused' | 'finished';
 
@@ -39,6 +42,9 @@ export class Game {
   private readonly remoteCars: RemoteCars;
   /** 赛博地图专属雨幕：全程只建一次，切图时切换可见性 */
   private readonly cyberRain: ReturnType<typeof createRain>;
+  /** 雪地地图专属降雪与雪声：全程只建一次，切图时切换可见性/静音 */
+  private readonly snow: SnowSystem;
+  private readonly snowAudio: SnowAudioSystem;
 
   private readonly spectator = new URLSearchParams(window.location.search).get('view') === 'top';
 
@@ -121,6 +127,12 @@ export class Game {
     this.cyberRain.setDensity(0.42);
     this.cyberRain.mesh.visible = runtimeConfig.mapId === 'cyber';
     this.core.scene.add(this.cyberRain.mesh);
+    this.snow = createSnow({ camera: this.core.camera, sharedUniforms: snowShared, maxCount: 24000 });
+    this.snow.setDensity(0.55);
+    this.snow.mesh.visible = runtimeConfig.mapId === 'snow';
+    this.core.scene.add(this.snow.mesh);
+    this.snowAudio = createSnowAudio({ src: 'audio/snowfall.mp3', maxVolume: 0.32 });
+    this.snowAudio.setDensity(runtimeConfig.mapId === 'snow' ? 0.55 : 0);
 
     // 联机回调：连接状态与房间成员变化都反映到菜单 UI
     this.multiplayer.onStateChange = (state, msg) => {
@@ -315,13 +327,17 @@ export class Game {
       boost: this.vehicle.boostTime > 0,
     });
 
+    // 天气时间统一推进，雨/雪与其地面着色保持同相。
+    cyberShared.uTime.value += dt;
+    snowShared.uTime.value += dt;
     // 赛博雨幕跟随相机；其他地图完全不可见、不消耗填充率。
     const cyberActive = runtimeConfig.mapId === 'cyber';
     this.cyberRain.mesh.visible = cyberActive;
-    if (cyberActive) {
-      cyberShared.uTime.value += dt;
-      this.cyberRain.update();
-    }
+    if (cyberActive) this.cyberRain.update();
+    // 雪地降雪：包围盒跟随相机，切到其他地图立刻隐藏。
+    const snowActive = runtimeConfig.mapId === 'snow';
+    this.snow.mesh.visible = snowActive;
+    if (snowActive) this.snow.update();
 
     // 音频只挂现有事件与输入状态，不参与玩法判定
     const nitroActive = this.vehicle.nitroTime > 0;
@@ -666,6 +682,9 @@ export class Game {
     this.track.loadMap(mapId);
     this.core.applyTheme(this.track.theme);
     this.audio.setSong(this.track.theme.bgm);
+    this.cyberRain.mesh.visible = mapId === 'cyber';
+    this.snow.mesh.visible = mapId === 'snow';
+    this.snowAudio.setDensity(mapId === 'snow' ? 0.55 : 0);
     this.trackItems.rebuildBoostPads();
     this.bestLap = this.loadBest();
     this.resetRace();

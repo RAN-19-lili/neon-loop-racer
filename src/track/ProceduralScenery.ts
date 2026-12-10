@@ -19,6 +19,7 @@ import { MaterialLib, PALETTES, shared, type PaletteName } from '../cyber/gen/ma
 import { pbr, preloadTextures } from '../cyber/gen/textures';
 import type { BuildingType, Params } from '../cyber/gen/types';
 import { createSteam } from '../cyber/engine/steam';
+import { applySnowGroundShader } from '../effects/SnowGround';
 
 /** 与 Track 解耦的只读赛道视图，避免 ProceduralScenery ↔ Track 循环依赖。 */
 export interface TrackLike {
@@ -392,12 +393,17 @@ function buildGroundAndTrack(ctx: BuildContext): void {
   const groundTexture = resources.tex(getGroundTexture(theme.groundType).clone());
   groundTexture.repeat.set(ctx.extent / 26, ctx.extent / 26);
   groundTexture.needsUpdate = true;
-  const groundGeometry = resources.geo(new THREE.PlaneGeometry(ctx.extent * 2.6, ctx.extent * 2.6));
+  // 雪地图需要足够细分来承载世界空间积雪高度场；其他地图保持单段平面。
+  const groundSegments = theme.id === 'snow' ? 128 : 1;
+  const groundGeometry = resources.geo(new THREE.PlaneGeometry(
+    ctx.extent * 2.6, ctx.extent * 2.6, groundSegments, groundSegments,
+  ));
   groundGeometry.rotateX(-Math.PI / 2);
   const groundMaterial = resources.mat(new THREE.MeshStandardMaterial({
     map: groundTexture,
     roughness: 0.96,
   }));
+  if (theme.id === 'snow') applySnowGroundShader(groundMaterial);
   const ground = new THREE.Mesh(groundGeometry, groundMaterial);
   ground.position.set(ctx.center.x, -0.12, ctx.center.z);
   ground.receiveShadow = true;
