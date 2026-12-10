@@ -25,6 +25,7 @@ const SONGS: readonly Song[] = [
   { name: '爱琴海之风', bpm: 118, root: 62, prog: [[0, 4, 7], [-3, 0, 4], [5, 9, 12], [7, 11, 14]], lead: [12, 11, 7, 4, 7, 11, 12, 14], bassPat: [1, 0, 0, 1, 1, 0, 1, 0], style: 1 },
   { name: '法老的试炼', bpm: 132, root: 55, prog: [[0, 3, 7], [1, 5, 8], [0, 3, 7], [-2, 1, 5]], lead: [0, 1, 4, 5, 7, 8, 7, 4], bassPat: [1, 1, 0, 1, 1, 0, 1, 1], style: 2 },
   { name: '冰雪狂飙', bpm: 140, root: 60, prog: [[0, 4, 7], [7, 11, 14], [9, 12, 16], [5, 9, 12]], lead: [7, 12, 16, 12, 14, 12, 11, 7], bassPat: [1, 0, 1, 0, 1, 1, 1, 0], style: 3 },
+  { name: '霓虹夜城', bpm: 146, root: 59, prog: [[0, 3, 7], [-2, 3, 7], [5, 8, 12], [-4, 0, 5]], lead: [0, 3, 7, 10, 7, 12, 10, 7], bassPat: [1, 1, 0, 1, 1, 1, 0, 1], style: 4 },
 ];
 
 type AudioWindow = Window & { webkitAudioContext?: typeof AudioContext };
@@ -377,7 +378,7 @@ export class GameAudio {
     // 军鼓 / 拍手
     if (s16 === 4 || s16 === 12) this.musicNoise(t, 0.12, 1800, 0.35, 'bandpass');
     // 踩镲
-    if (s16 % 2 === 1 || song.style === 3) {
+    if (s16 % 2 === 1 || song.style === 3 || song.style === 4) {
       this.musicNoise(t, 0.03, 8000, s16 % 4 === 2 ? 0.18 : 0.1, 'highpass');
     }
     // 贝斯

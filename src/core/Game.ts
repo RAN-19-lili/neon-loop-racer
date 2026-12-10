@@ -15,6 +15,8 @@ import type { MapCar } from '../ui/MiniMap';
 import { fetchLeaderboard, submitScore } from '../net/Leaderboard';
 import { Multiplayer } from '../net/Multiplayer';
 import { RemoteCars } from '../net/RemoteCars';
+import { createRain } from '../cyber/engine/rain';
+import { shared as cyberShared } from '../cyber/gen/materials';
 
 type GameState = 'menu' | 'countdown' | 'racing' | 'paused' | 'finished';
 
@@ -35,6 +37,8 @@ export class Game {
   private readonly ui: UI;
   private readonly multiplayer = new Multiplayer();
   private readonly remoteCars: RemoteCars;
+  /** 赛博地图专属雨幕：全程只建一次，切图时切换可见性 */
+  private readonly cyberRain: ReturnType<typeof createRain>;
 
   private readonly spectator = new URLSearchParams(window.location.search).get('view') === 'top';
 
@@ -113,6 +117,10 @@ export class Game {
     this.core.applyTheme(this.track.theme);
     this.audio.setSong(this.track.theme.bgm);
     this.remoteCars = new RemoteCars(this.core.scene);
+    this.cyberRain = createRain({ camera: this.core.camera, shared: cyberShared, maxCount: 26000 });
+    this.cyberRain.setDensity(0.42);
+    this.cyberRain.mesh.visible = runtimeConfig.mapId === 'cyber';
+    this.core.scene.add(this.cyberRain.mesh);
 
     // 联机回调：连接状态与房间成员变化都反映到菜单 UI
     this.multiplayer.onStateChange = (state, msg) => {
@@ -306,6 +314,14 @@ export class Game {
       nitro: this.vehicle.nitroTime > 0,
       boost: this.vehicle.boostTime > 0,
     });
+
+    // 赛博雨幕跟随相机；其他地图完全不可见、不消耗填充率。
+    const cyberActive = runtimeConfig.mapId === 'cyber';
+    this.cyberRain.mesh.visible = cyberActive;
+    if (cyberActive) {
+      cyberShared.uTime.value += dt;
+      this.cyberRain.update();
+    }
 
     // 音频只挂现有事件与输入状态，不参与玩法判定
     const nitroActive = this.vehicle.nitroTime > 0;

@@ -5,9 +5,9 @@
  * width 统一为 14 米，适配现有 AI 车道偏移与道具宽度常量。
  */
 
-export type MapId = 'city' | 'aegean' | 'egypt' | 'snow';
-export type RoadStyle = 'asphalt' | 'flagstone' | 'sandstone' | 'plate';
-export type GroundType = 'grass' | 'sand' | 'aegean' | 'snow' | 'plaza';
+export type MapId = 'city' | 'aegean' | 'egypt' | 'snow' | 'cyber';
+export type RoadStyle = 'asphalt' | 'flagstone' | 'sandstone' | 'plate' | 'cyber';
+export type GroundType = 'grass' | 'sand' | 'aegean' | 'snow' | 'plaza' | 'cyber';
 
 export interface MapTheme {
   id: MapId;
@@ -84,6 +84,17 @@ export const LAYOUTS: Record<MapId, MapLayout> = {
       [100, 255], [10, 285], [-75, 260], [-115, 190],
       [-70, 135], [-130, 75], [-200, 30], [-260, -30],
       [-330, -75], [-350, -150], [-300, -200],
+    ],
+  },
+  cyber: {
+    width: TRACK_WIDTH,
+    // 雨夜霓虹环路：长直道 + 两处发卡弯，整圈闭合且不自交；
+    // 非相邻路段最小间距约 32m，避免进度投影/计圈与路外建筑互相干扰。
+    points: [
+      [-320, -260], [-160, -270], [0, -275], [170, -260], [300, -220],
+      [350, -130], [310, -40], [230, 20], [180, 90], [110, 140],
+      [20, 165], [-100, 185], [-220, 155], [-300, 75], [-330, -30],
+      [-300, -110], [-330, -190],
     ],
   },
 };
@@ -168,9 +179,28 @@ export const MAPS: Record<MapId, MapTheme> = {
     boostT: [0.0656, 0.3733],
     bgm: 3,
   },
+  cyber: {
+    id: 'cyber',
+    name: '霓虹夜城',
+    en: 'NEON NIGHT CITY',
+    desc: '雨夜霓虹街道、城寨楼群与企业塔楼夹道，湿滑路面映出万千灯牌。',
+    width: TRACK_WIDTH,
+    roadStyle: 'cyber',
+    groundType: 'cyber',
+    curbA: 0x00e5ff,
+    curbB: 0xff2a6d,
+    roadColor: 0x141824,
+    accent: 0xff2a6d,
+    skyTop: 0x03040f,
+    skyBottom: 0x2a0b33,
+    fog: 0x120a22,
+    fogDensity: 0.0012,
+    boostT: [0.09, 0.36, 0.64, 0.87],
+    bgm: 4,
+  },
 };
 
-export const MAP_ORDER: MapId[] = ['city', 'aegean', 'egypt', 'snow'];
+export const MAP_ORDER: MapId[] = ['city', 'aegean', 'egypt', 'snow', 'cyber'];
 
 export function getMap(id: MapId): MapTheme {
   return MAPS[id] ?? MAPS.city;
