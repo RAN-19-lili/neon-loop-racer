@@ -14,6 +14,11 @@ import {
   getWallTexture,
   scaleFacadeUV,
 } from '../core/ProceduralTextures';
+import { generate } from '../cyber/gen/index';
+import { MaterialLib, PALETTES, shared, type PaletteName } from '../cyber/gen/materials';
+import { pbr, preloadTextures } from '../cyber/gen/textures';
+import type { BuildingType, Params } from '../cyber/gen/types';
+import { createSteam } from '../cyber/engine/steam';
 
 /** 与 Track 解耦的只读赛道视图，避免 ProceduralScenery ↔ Track 循环依赖。 */
 export interface TrackLike {
@@ -374,6 +379,8 @@ interface BuildContext {
   batch: GeometryBatch;
   rnd: Random;
   dynamics: DynamicUpdater[];
+  /** 切图/释放时执行的额外清理（赛博 PBR 开关、材质库等） */
+  onDispose: Array<() => void>;
   center: THREE.Vector3;
   extent: number;
 }
@@ -1072,6 +1079,136 @@ function addSnow(ctx: BuildContext): void {
 }
 
 /**
+ * 赛博朋克夜城：复用 CyberPunkProceduralBuildingsThreeJS 的建筑生成器，
+ * 但建筑全部摆在赛道净空之外；道路/物理/计圈仍走本项目的 Track。
+ */
+function addCyber(ctx: BuildContext): void {
+  const halfWidth = ctx.track.width / 2;
+  const mats = new MaterialLib();
+  const palettes: PaletteName[] = ['Kabukicho', 'Toxic', 'Amber', 'Vapor'];
+  const steamSources: THREE.Vector3[] = [];
+  const accentLights: Array<{ pos: THREE.Vector3; color: number; intensity: number; distance: number }> = [];
+  let alive = true;
+
+  shared.uWet.value = 0.88;
+  shared.uLit.value = 0.62;
+  shared.uNeon.value = 1.15;
+  // PBR 贴图异步就绪后再打开；切回其他地图时关闭，避免残留影响。
+  void preloadTextures().then(() => {
+    if (alive) pbr.uPBR.value = 1;
+  });
+  ctx.onDispose.push(() => {
+    alive = false;
+    pbr.uPBR.value = 0;
+    shared.uNeon.value = 1;
+    shared.uWet.value = 0.8;
+    mats.dispose();
+  });
+
+  const reflectionGeo = ctx.resources.geo(new THREE.PlaneGeometry(1, 1));
+  reflectionGeo.rotateX(-Math.PI / 2);
+  const reflectionMat = ctx.lib.get('cyber-wet-reflection', () => new THREE.MeshBasicMaterial({
+    color: 0x00e5ff,
+    transparent: true,
+    opacity: 0.055,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  }));
+  ctx.resources.mat(reflectionMat);
+
+  interface Placement { type: BuildingType; spot: Spot }
+  const placements: Placement[] = [
+    ...makeSpots(ctx.track, ctx.rnd, 6, 48, 120, 55).map((spot): Placement => ({ type: 'hive', spot })),
+    ...makeSpots(ctx.track, ctx.rnd, 4, 80, 160, 70).map((spot): Placement => ({ type: 'arcology', spot })),
+    ...makeSpots(ctx.track, ctx.rnd, 5, 52, 130, 58).map((spot): Placement => ({ type: 'capsule', spot })),
+  ];
+
+  placements.forEach(({ type, spot }, index) => {
+    const palette = palettes[index % palettes.length];
+    const params: Params = {
+      type,
+      seed: Math.floor(ctx.rnd() * 0x7fffffff),
+      floors: type === 'arcology' ? 26 + Math.floor(ctx.rnd() * 8) : 10 + Math.floor(ctx.rnd() * 6),
+      width: type === 'capsule' ? 1 + Math.floor(ctx.rnd() * 2) : 5 + Math.floor(ctx.rnd() * 3),
+      depth: 4 + Math.floor(ctx.rnd() * 2),
+      clutter: 0.55 + ctx.rnd() * 0.25,
+      signs: 0.72 + ctx.rnd() * 0.22,
+      ac: 0.5,
+      cables: 0.45,
+      palette,
+      opts: {},
+      texts: {},
+    };
+    const built = generate(params, mats);
+    const f = frame(ctx.track, spot.t);
+    const toTrackX = -f.side.x * spot.sideSign;
+    const toTrackZ = -f.side.z * spot.sideSign;
+    built.group.position.set(spot.x, 0, spot.z);
+    built.group.rotation.y = Math.atan2(toTrackX, toTrackZ);
+    ctx.group.add(built.group);
+    built.group.updateMatrixWorld(true);
+
+    // 建筑生成器自己 new 的几何/材质/贴图必须登记，切图时才能统一释放。
+    built.group.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      ctx.resources.geo(obj.geometry);
+      const materials = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const material of materials) {
+        ctx.resources.mat(material);
+        const standard = material as THREE.MeshStandardMaterial;
+        for (const tex of [standard.map, standard.normalMap, standard.roughnessMap, standard.emissiveMap, standard.aoMap]) {
+          if (tex) ctx.resources.tex(tex);
+        }
+        if (material instanceof THREE.ShaderMaterial) {
+          for (const uniform of Object.values(material.uniforms)) {
+            const value = uniform?.value as THREE.Texture | undefined;
+            if (value && value.isTexture) ctx.resources.tex(value);
+          }
+        }
+      }
+    });
+
+    for (const animate of built.animators) {
+      ctx.dynamics.push((dt, time) => animate(time, dt));
+    }
+    for (const source of built.steam) {
+      if (steamSources.length < 18) {
+        steamSources.push(source.clone().applyMatrix4(built.group.matrixWorld));
+      }
+    }
+    for (const light of built.lights.slice(0, 2)) {
+      if (accentLights.length >= 8) break;
+      accentLights.push({
+        pos: light.pos.clone().applyMatrix4(built.group.matrixWorld),
+        color: light.color.getHex(),
+        intensity: Math.min(8, Math.max(2, light.intensity)),
+        distance: Math.min(46, Math.max(18, light.distance)),
+      });
+    }
+
+    // 霓虹在湿路面上的竖向倒影：贴在路缘内侧的加色长条，不参与碰撞。
+    const edge = halfWidth - 2.4;
+    const rx = f.point.x + f.side.x * spot.sideSign * edge;
+    const rz = f.point.z + f.side.z * spot.sideSign * edge;
+    ctx.batch.add(reflectionGeo, reflectionMat, trs(rx, 0.04, rz, f.yaw, 1.6 + ctx.rnd() * 2, 1, 18 + ctx.rnd() * 18));
+  });
+
+  if (steamSources.length > 0) {
+    const steam = createSteam(steamSources);
+    steam.userData.noReflect = true;
+    ctx.resources.geo(steam.geometry);
+    ctx.resources.mat(steam.material as THREE.Material);
+    ctx.group.add(steam);
+  }
+  for (const light of accentLights) {
+    const point = new THREE.PointLight(light.color, light.intensity, light.distance, 2);
+    point.position.copy(light.pos);
+    ctx.group.add(point);
+  }
+}
+
+/**
  * 生成一整套程序化赛道布景：地面/路面/路缘/护栏/起跑线/加速带 +
  * 按地图主题切换的路外装饰。所有几何与材质在返回对象内管理生命周期。
  */
@@ -1102,6 +1239,7 @@ export function buildProceduralScenery(track: TrackLike, theme: MapTheme): Proce
     batch,
     rnd: mulberry32(seed),
     dynamics: [],
+    onDispose: [],
     center,
     extent: Math.min(extent, 1600),
   };
@@ -1120,6 +1258,9 @@ export function buildProceduralScenery(track: TrackLike, theme: MapTheme): Proce
     case 'snow':
       addSnow(ctx);
       break;
+    case 'cyber':
+      addCyber(ctx);
+      break;
     default:
       addCity(ctx);
       break;
@@ -1132,13 +1273,16 @@ export function buildProceduralScenery(track: TrackLike, theme: MapTheme): Proce
     group,
     update(dt: number): void {
       if (disposed) return;
-      time += dt;
+      // 赛博材质的 uTime 由 Game 主循环统一推进，招牌/霓虹动画与雨保持同相。
+      time = theme.id === 'cyber' ? shared.uTime.value : time + dt;
       for (const update of ctx.dynamics) update(dt, time);
     },
     dispose(): void {
       if (disposed) return;
       disposed = true;
       ctx.dynamics.length = 0;
+      for (const cleanup of ctx.onDispose) cleanup();
+      ctx.onDispose.length = 0;
       group.removeFromParent();
       group.clear();
       resources.dispose();

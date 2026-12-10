@@ -229,6 +229,31 @@ export function getRoadTexture(style: RoadStyle): THREE.Texture {
       ctx.fillStyle = hex(0xf3e3b5);
       ctx.fillRect(18, 0, 5, height);
       ctx.fillRect(width - 23, 0, 5, height);
+    } else if (style === 'cyber') {
+      noiseFill(ctx, width, height, 0x141824, 0.24, rnd, 2);
+      // 湿沥青：纵向反光带 + 零散积水的霓虹倒影
+      for (const [x, color] of [[0.18, 'rgba(0,229,255,0.16)'], [0.52, 'rgba(255,42,109,0.13)'], [0.82, 'rgba(123,97,255,0.14)']] as const) {
+        const g = ctx.createLinearGradient(width * x - 46, 0, width * x + 46, 0);
+        g.addColorStop(0, 'rgba(0,0,0,0)');
+        g.addColorStop(0.5, color);
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(width * x - 46, 0, 92, height);
+      }
+      for (let y = 0; y < height; y += 128) {
+        const puddle = ctx.createRadialGradient(width * (0.25 + rnd() * 0.5), y + 48, 4, width * 0.5, y + 48, 180);
+        puddle.addColorStop(0, 'rgba(120,200,255,0.14)');
+        puddle.addColorStop(1, 'rgba(120,200,255,0)');
+        ctx.fillStyle = puddle;
+        ctx.fillRect(0, y, width, 128);
+      }
+      ctx.fillStyle = 'rgba(0,229,255,0.9)';
+      ctx.fillRect(0, 0, 10, height);
+      ctx.fillStyle = 'rgba(255,42,109,0.9)';
+      ctx.fillRect(width - 10, 0, 10, height);
+      ctx.fillStyle = 'rgba(235,245,255,0.8)';
+      for (let y = 0; y < height; y += 220) ctx.fillRect(width / 2 - 4, y, 8, 110);
+      speckle(ctx, width, height, rnd, 5000, 0xffffff, 0.09, 2);
     } else {
       ctx.fillStyle = hex(0x3c4a66);
       ctx.fillRect(0, 0, width, height);
@@ -404,6 +429,24 @@ export function getWallTexture(style: string): THREE.Texture {
       }
       ctx.fillStyle = hex(0xf5fbff);
       ctx.fillRect(0, 0, width, 14);
+    } else if (style === 'cyber') {
+      noiseFill(ctx, width, height, 0x10131f, 0.2, rnd, 3);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const words = ['NEON CITY', '夜城', 'SPEEDQQ', 'NIGHT RACE'];
+      const colors = ['#00e5ff', '#ff2a6d', '#7b61ff', '#ffd23f'];
+      for (let i = 0; i < 4; i++) {
+        ctx.fillStyle = colors[i];
+        ctx.globalAlpha = 0.18;
+        ctx.fillRect(i * 256, 0, 256, height);
+        ctx.globalAlpha = 1;
+        ctx.font = 'bold 46px "Microsoft YaHei", Arial, sans-serif';
+        ctx.fillText(words[i], i * 256 + 128, height / 2 + 4);
+      }
+      ctx.fillStyle = 'rgba(0,229,255,0.85)';
+      ctx.fillRect(0, 0, width, 5);
+      ctx.fillStyle = 'rgba(255,42,109,0.85)';
+      ctx.fillRect(0, height - 6, width, 6);
     } else {
       noiseFill(ctx, width, height, 0x88909c, 0.14, rnd, 4);
       ctx.fillStyle = hex(0xf2f4f8);
@@ -452,6 +495,22 @@ export function getGroundTexture(type: GroundType): THREE.Texture {
         ctx.beginPath();
         ctx.arc(rnd() * size, rnd() * size, 2 + rnd() * 7, 0, Math.PI * 2);
         ctx.fill();
+      }
+    } else if (type === 'cyber') {
+      noiseFill(ctx, size, size, 0x0b0e18, 0.22, rnd, 3);
+      ctx.strokeStyle = 'rgba(0,229,255,0.08)';
+      ctx.lineWidth = 1;
+      for (let i = 0; i <= size; i += 32) {
+        ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, size); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(size, i); ctx.stroke();
+      }
+      for (let i = 0; i < 26; i++) {
+        const x = rnd() * size, y = rnd() * size, r = 8 + rnd() * 34;
+        const g = ctx.createRadialGradient(x, y, 1, x, y, r);
+        g.addColorStop(0, rnd() > 0.5 ? 'rgba(255,42,109,0.16)' : 'rgba(0,229,255,0.16)');
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(x - r, y - r, r * 2, r * 2);
       }
     } else {
       ctx.fillStyle = hex(0xc9c4ba);
