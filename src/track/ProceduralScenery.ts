@@ -1126,7 +1126,7 @@ function addCyber(ctx: BuildContext): void {
   interface Placement { type: BuildingType; spot: Spot }
   // VibeHub 性能档：保留三类天际线，减少楼栋数与立面细节，显著降低 draw call。
   const placements: Placement[] = [
-    ...makeSpots(ctx.track, ctx.rnd, 3, 48, 120, 55).map((spot): Placement => ({ type: 'hive', spot })),
+    ...makeSpots(ctx.track, ctx.rnd, 2, 48, 120, 55).map((spot): Placement => ({ type: 'hive', spot })),
     ...makeSpots(ctx.track, ctx.rnd, 1, 80, 160, 70).map((spot): Placement => ({ type: 'arcology', spot })),
     ...makeSpots(ctx.track, ctx.rnd, 2, 52, 130, 58).map((spot): Placement => ({ type: 'capsule', spot })),
   ];
