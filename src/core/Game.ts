@@ -124,15 +124,15 @@ export class Game {
     this.audio.setSong(this.track.theme.bgm);
     this.remoteCars = new RemoteCars(this.core.scene);
     this.cyberRain = createRain({ camera: this.core.camera, shared: cyberShared, maxCount: 26000 });
-    this.cyberRain.setDensity(0.24);
+    this.cyberRain.setDensity(0.42);
     this.cyberRain.mesh.visible = runtimeConfig.mapId === 'cyber';
     this.core.scene.add(this.cyberRain.mesh);
     this.snow = createSnow({ camera: this.core.camera, sharedUniforms: snowShared, maxCount: 24000 });
-    this.snow.setDensity(0.32);
+    this.snow.setDensity(0.55);
     this.snow.mesh.visible = runtimeConfig.mapId === 'snow';
     this.core.scene.add(this.snow.mesh);
     this.snowAudio = createSnowAudio({ src: 'audio/snowfall.mp3', maxVolume: 0.32 });
-    this.snowAudio.setDensity(runtimeConfig.mapId === 'snow' ? 0.32 : 0);
+    this.snowAudio.setDensity(runtimeConfig.mapId === 'snow' ? 0.55 : 0);
 
     // 联机回调：连接状态与房间成员变化都反映到菜单 UI
     this.multiplayer.onStateChange = (state, msg) => {
@@ -168,9 +168,6 @@ export class Game {
     this.ui.onQualityChange = (high) => this.setQuality(high);
     this.ui.onAudioChange = (muted) => this.audio.setMuted(muted);
     this.ui.setAudioMuted(this.audio.isMuted());
-    // VibeHub 默认流畅档：关闭阴影/Bloom、限制像素比，玩家可在设置里手动切高。
-    this.setQuality(false);
-    this.schedulePrewarm();
 
     this.bestLap = this.loadBest();
     // 恢复上次选择的难度
@@ -682,47 +679,18 @@ export class Game {
     if (this.state !== 'menu') this.toMenu();
     runtimeConfig.mapId = mapId;
     this.saveMapId(mapId);
-    // 已缓存且生成完毕：直接切换，无遮罩、无额外帧等待。
-    if (this.track.isReady(mapId)) {
-      this.applyMapState(mapId);
-      this.ui.showToast(`已切换赛道：${MAPS[mapId].name}`);
-      return;
-    }
-    // 尚未就绪：先显示加载遮罩，再把首次构建放到下一帧。
-    this.ui.showLoading(`正在生成${MAPS[mapId].name}…`);
-    const build = (): void => {
-      this.applyMapState(mapId);
-      const finish = (): void => {
-        if (!this.track.scenery.ready) {
-          requestAnimationFrame(finish);
-          return;
-        }
-        this.ui.hideLoading();
-        this.ui.showToast(`已切换赛道：${MAPS[mapId].name}`);
-      };
-      requestAnimationFrame(finish);
-    };
-    requestAnimationFrame(build);
-  }
-
-  /** 将指定地图的赛道、天气、排名与菜单状态切换为当前状态 */
-  private applyMapState(mapId: MapId): void {
     this.track.loadMap(mapId);
     this.core.applyTheme(this.track.theme);
     this.audio.setSong(this.track.theme.bgm);
     this.cyberRain.mesh.visible = mapId === 'cyber';
     this.snow.mesh.visible = mapId === 'snow';
-    this.snowAudio.setDensity(mapId === 'snow' ? 0.32 : 0);
+    this.snowAudio.setDensity(mapId === 'snow' ? 0.55 : 0);
     this.trackItems.rebuildBoostPads();
     this.bestLap = this.loadBest();
     this.resetRace();
     this.ui.showMenu(this.bestLap);
     this.refreshLeaderboard();
-  }
-
-  /** 启动后利用空闲时间预生成赛博赛道，首次切换也不必等待 */
-  private schedulePrewarm(): void {
-    window.setTimeout(() => this.track.prewarm(['cyber']), 0);
+    this.ui.showToast(`已切换赛道：${MAPS[mapId].name}`);
   }
 
   /** 画质切换：控制阴影、像素比与 Bloom 后处理 */
@@ -731,7 +699,6 @@ export class Game {
     this.core.renderer.setPixelRatio(high ? Math.min(window.devicePixelRatio, 1.5) : 1);
     this.core.setBloomEnabled(high);
     this.particles.setEnabled(high);
-    this.ui.setQuality(high);
   }
 
   private resetRace(): void {

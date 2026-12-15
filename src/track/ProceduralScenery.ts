@@ -16,7 +16,7 @@ import {
 } from '../core/ProceduralTextures';
 import { generate } from '../cyber/gen/index';
 import { MaterialLib, PALETTES, shared, type PaletteName } from '../cyber/gen/materials';
-import { pbr } from '../cyber/gen/textures';
+import { pbr, preloadTextures } from '../cyber/gen/textures';
 import type { BuildingType, Params } from '../cyber/gen/types';
 import { createSteam } from '../cyber/engine/steam';
 import { applySnowGroundShader } from '../effects/SnowGround';
@@ -33,8 +33,6 @@ export interface ProceduralSceneryResult {
   group: THREE.Group;
   update(dt: number): void;
   dispose(): void;
-  /** 分帧构建的布景是否已全部生成完毕 */
-  readonly ready: boolean;
 }
 
 type Random = () => number;
@@ -382,8 +380,6 @@ interface BuildContext {
   batch: GeometryBatch;
   rnd: Random;
   dynamics: DynamicUpdater[];
-  /** 仍需分帧生成的建筑数量；为 0 表示布景已就绪 */
-  pending: { value: number };
   /** 切图/释放时执行的额外清理（赛博 PBR 开关、材质库等） */
   onDispose: Array<() => void>;
   center: THREE.Vector3;
@@ -1098,13 +1094,17 @@ function addCyber(ctx: BuildContext): void {
   const palettes: PaletteName[] = ['Kabukicho', 'Toxic', 'Amber', 'Vapor'];
   const steamSources: THREE.Vector3[] = [];
   const accentLights: Array<{ pos: THREE.Vector3; color: number; intensity: number; distance: number }> = [];
+  let alive = true;
 
   shared.uWet.value = 0.88;
   shared.uLit.value = 0.62;
   shared.uNeon.value = 1.15;
-  // 默认走程序化材质，不再预载 6MB PBR 贴图；程序化立面已足够表现霓虹夜城。
-  pbr.uPBR.value = 0;
+  // PBR 贴图异步就绪后再打开；切回其他地图时关闭，避免残留影响。
+  void preloadTextures().then(() => {
+    if (alive) pbr.uPBR.value = 1;
+  });
   ctx.onDispose.push(() => {
+    alive = false;
     pbr.uPBR.value = 0;
     shared.uNeon.value = 1;
     shared.uWet.value = 0.8;
@@ -1124,57 +1124,24 @@ function addCyber(ctx: BuildContext): void {
   ctx.resources.mat(reflectionMat);
 
   interface Placement { type: BuildingType; spot: Spot }
-  // VibeHub 性能档：保留三类天际线，减少楼栋数与立面细节，显著降低 draw call。
   const placements: Placement[] = [
-    ...makeSpots(ctx.track, ctx.rnd, 2, 48, 120, 55).map((spot): Placement => ({ type: 'hive', spot })),
-    ...makeSpots(ctx.track, ctx.rnd, 1, 80, 160, 70).map((spot): Placement => ({ type: 'arcology', spot })),
-    ...makeSpots(ctx.track, ctx.rnd, 2, 52, 130, 58).map((spot): Placement => ({ type: 'capsule', spot })),
+    ...makeSpots(ctx.track, ctx.rnd, 6, 48, 120, 55).map((spot): Placement => ({ type: 'hive', spot })),
+    ...makeSpots(ctx.track, ctx.rnd, 4, 80, 160, 70).map((spot): Placement => ({ type: 'arcology', spot })),
+    ...makeSpots(ctx.track, ctx.rnd, 5, 52, 130, 58).map((spot): Placement => ({ type: 'capsule', spot })),
   ];
 
-  // 倒影条很轻，必须在 batch.build() 之前同步加入；建筑本体才分帧生成。
-  placements.forEach(({ spot }) => {
-    const f = frame(ctx.track, spot.t);
-    const edge = halfWidth - 2.4;
-    const rx = f.point.x + f.side.x * spot.sideSign * edge;
-    const rz = f.point.z + f.side.z * spot.sideSign * edge;
-    ctx.batch.add(reflectionGeo, reflectionMat, trs(rx, 0.04, rz, f.yaw, 1.6 + ctx.rnd() * 2, 1, 18 + ctx.rnd() * 18));
-  });
-
-  let disposed = false;
-  let next = 0;
-
-  const finalizeWeather = (): void => {
-    if (disposed) return;
-    if (steamSources.length > 0) {
-      const steam = createSteam(steamSources);
-      steam.userData.noReflect = true;
-      ctx.resources.geo(steam.geometry);
-      ctx.resources.mat(steam.material as THREE.Material);
-      ctx.group.add(steam);
-    }
-    for (const light of accentLights) {
-      const point = new THREE.PointLight(light.color, light.intensity, light.distance, 2);
-      point.position.copy(light.pos);
-      ctx.group.add(point);
-    }
-  };
-
-  const buildNextBuilding = (): void => {
-    if (disposed || next >= placements.length) return;
-    const { type, spot } = placements[next];
-    const index = next;
-    next += 1;
+  placements.forEach(({ type, spot }, index) => {
     const palette = palettes[index % palettes.length];
     const params: Params = {
       type,
       seed: Math.floor(ctx.rnd() * 0x7fffffff),
-      floors: type === 'arcology' ? 22 + Math.floor(ctx.rnd() * 6) : 9 + Math.floor(ctx.rnd() * 4),
-      width: type === 'capsule' ? 1 : 4 + Math.floor(ctx.rnd() * 2),
-      depth: 3 + Math.floor(ctx.rnd() * 2),
-      clutter: 0.25 + ctx.rnd() * 0.15,
-      signs: 0.42 + ctx.rnd() * 0.16,
-      ac: 0.25,
-      cables: 0.2,
+      floors: type === 'arcology' ? 26 + Math.floor(ctx.rnd() * 8) : 10 + Math.floor(ctx.rnd() * 6),
+      width: type === 'capsule' ? 1 + Math.floor(ctx.rnd() * 2) : 5 + Math.floor(ctx.rnd() * 3),
+      depth: 4 + Math.floor(ctx.rnd() * 2),
+      clutter: 0.55 + ctx.rnd() * 0.25,
+      signs: 0.72 + ctx.rnd() * 0.22,
+      ac: 0.5,
+      cables: 0.45,
       palette,
       opts: {},
       texts: {},
@@ -1188,6 +1155,7 @@ function addCyber(ctx: BuildContext): void {
     ctx.group.add(built.group);
     built.group.updateMatrixWorld(true);
 
+    // 建筑生成器自己 new 的几何/材质/贴图必须登记，切图时才能统一释放。
     built.group.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh)) return;
       ctx.resources.geo(obj.geometry);
@@ -1211,12 +1179,12 @@ function addCyber(ctx: BuildContext): void {
       ctx.dynamics.push((dt, time) => animate(time, dt));
     }
     for (const source of built.steam) {
-      if (steamSources.length < 8) {
+      if (steamSources.length < 18) {
         steamSources.push(source.clone().applyMatrix4(built.group.matrixWorld));
       }
     }
     for (const light of built.lights.slice(0, 2)) {
-      if (accentLights.length >= 3) break;
+      if (accentLights.length >= 8) break;
       accentLights.push({
         pos: light.pos.clone().applyMatrix4(built.group.matrixWorld),
         color: light.color.getHex(),
@@ -1225,19 +1193,25 @@ function addCyber(ctx: BuildContext): void {
       });
     }
 
-    ctx.pending.value = Math.max(0, ctx.pending.value - 1);
-    if (next >= placements.length) finalizeWeather();
-  };
+    // 霓虹在湿路面上的竖向倒影：贴在路缘内侧的加色长条，不参与碰撞。
+    const edge = halfWidth - 2.4;
+    const rx = f.point.x + f.side.x * spot.sideSign * edge;
+    const rz = f.point.z + f.side.z * spot.sideSign * edge;
+    ctx.batch.add(reflectionGeo, reflectionMat, trs(rx, 0.04, rz, f.yaw, 1.6 + ctx.rnd() * 2, 1, 18 + ctx.rnd() * 18));
+  });
 
-  // 每帧生成两栋楼：切图时不再一次性阻塞主线程，雨雾在队列结束后补上。
-  ctx.pending.value = placements.length;
-  ctx.dynamics.push(() => {
-    buildNextBuilding();
-    buildNextBuilding();
-  });
-  ctx.onDispose.push(() => {
-    disposed = true;
-  });
+  if (steamSources.length > 0) {
+    const steam = createSteam(steamSources);
+    steam.userData.noReflect = true;
+    ctx.resources.geo(steam.geometry);
+    ctx.resources.mat(steam.material as THREE.Material);
+    ctx.group.add(steam);
+  }
+  for (const light of accentLights) {
+    const point = new THREE.PointLight(light.color, light.intensity, light.distance, 2);
+    point.position.copy(light.pos);
+    ctx.group.add(point);
+  }
 }
 
 /**
@@ -1271,7 +1245,6 @@ export function buildProceduralScenery(track: TrackLike, theme: MapTheme): Proce
     batch,
     rnd: mulberry32(seed),
     dynamics: [],
-    pending: { value: 0 },
     onDispose: [],
     center,
     extent: Math.min(extent, 1600),
@@ -1304,9 +1277,6 @@ export function buildProceduralScenery(track: TrackLike, theme: MapTheme): Proce
   let disposed = false;
   return {
     group,
-    get ready(): boolean {
-      return ctx.pending.value === 0;
-    },
     update(dt: number): void {
       if (disposed) return;
       // 赛博材质的 uTime 由 Game 主循环统一推进，招牌/霓虹动画与雨保持同相。
@@ -1317,7 +1287,6 @@ export function buildProceduralScenery(track: TrackLike, theme: MapTheme): Proce
       if (disposed) return;
       disposed = true;
       ctx.dynamics.length = 0;
-      ctx.pending.value = 0;
       for (const cleanup of ctx.onDispose) cleanup();
       ctx.onDispose.length = 0;
       group.removeFromParent();
