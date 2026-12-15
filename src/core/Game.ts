@@ -170,6 +170,7 @@ export class Game {
     this.ui.setAudioMuted(this.audio.isMuted());
     // VibeHub 默认流畅档：关闭阴影/Bloom、限制像素比，玩家可在设置里手动切高。
     this.setQuality(false);
+    this.schedulePrewarm();
 
     this.bestLap = this.loadBest();
     // 恢复上次选择的难度
@@ -706,6 +707,11 @@ export class Game {
       requestAnimationFrame(finish);
     };
     requestAnimationFrame(build);
+  }
+
+  /** 启动后利用空闲时间预生成赛博赛道，首次切换也不必等待 */
+  private schedulePrewarm(): void {
+    window.setTimeout(() => this.track.prewarm(['cyber']), 500);
   }
 
   /** 画质切换：控制阴影、像素比与 Bloom 后处理 */
