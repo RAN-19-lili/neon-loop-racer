@@ -333,6 +333,13 @@ export class UI {
     });
   }
 
+  /** 同步画质按钮选中态 */
+  setQuality(high: boolean): void {
+    document.querySelectorAll<HTMLButtonElement>('.quality-btn').forEach((btn) => {
+      btn.classList.toggle('active', (btn.dataset.quality === 'high') === high);
+    });
+  }
+
   private el(id: string): HTMLElement {
     const node = document.getElementById(id);
     if (!node) throw new Error(`UI 元素不存在: ${id}`);

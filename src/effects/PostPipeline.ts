@@ -15,6 +15,10 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 export class PostPipeline {
   private readonly composer: EffectComposer;
   private readonly bloom: UnrealBloomPass;
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly scene: THREE.Scene;
+  private readonly camera: THREE.Camera;
+  private bloomEnabled = true;
 
   constructor(
     renderer: THREE.WebGLRenderer,
@@ -23,6 +27,9 @@ export class PostPipeline {
     width: number,
     height: number,
   ) {
+    this.renderer = renderer;
+    this.scene = scene;
+    this.camera = camera;
     this.composer = new EffectComposer(renderer);
     this.composer.addPass(new RenderPass(scene, camera));
 
@@ -40,13 +47,14 @@ export class PostPipeline {
     this.resize(width, height);
   }
 
-  /** 画质开关：低配关闭 Bloom pass，但不切换渲染链路 */
+  /** 画质开关：低配直接渲染，绕开 composer 的两个全屏 pass */
   setEnabled(enabled: boolean): void {
+    this.bloomEnabled = enabled;
     this.bloom.enabled = enabled;
   }
 
   isEnabled(): boolean {
-    return this.bloom.enabled;
+    return this.bloomEnabled;
   }
 
   /** 答辩现场可调：强度 / 半径 / 阈值 */
@@ -67,6 +75,10 @@ export class PostPipeline {
   }
 
   render(): void {
+    if (!this.bloomEnabled) {
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
     this.composer.render();
   }
 }
