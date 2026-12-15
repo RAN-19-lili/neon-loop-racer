@@ -682,20 +682,16 @@ export class Game {
     if (this.state !== 'menu') this.toMenu();
     runtimeConfig.mapId = mapId;
     this.saveMapId(mapId);
-    // 先让加载遮罩出现在屏幕上，再把重构建放到下一帧，避免用户看到旧画面卡住。
+    // 已缓存且生成完毕：直接切换，无遮罩、无额外帧等待。
+    if (this.track.isReady(mapId)) {
+      this.applyMapState(mapId);
+      this.ui.showToast(`已切换赛道：${MAPS[mapId].name}`);
+      return;
+    }
+    // 尚未就绪：先显示加载遮罩，再把首次构建放到下一帧。
     this.ui.showLoading(`正在生成${MAPS[mapId].name}…`);
     const build = (): void => {
-      this.track.loadMap(mapId);
-      this.core.applyTheme(this.track.theme);
-      this.audio.setSong(this.track.theme.bgm);
-      this.cyberRain.mesh.visible = mapId === 'cyber';
-      this.snow.mesh.visible = mapId === 'snow';
-      this.snowAudio.setDensity(mapId === 'snow' ? 0.32 : 0);
-      this.trackItems.rebuildBoostPads();
-      this.bestLap = this.loadBest();
-      this.resetRace();
-      this.ui.showMenu(this.bestLap);
-      this.refreshLeaderboard();
+      this.applyMapState(mapId);
       const finish = (): void => {
         if (!this.track.scenery.ready) {
           requestAnimationFrame(finish);
@@ -707,6 +703,21 @@ export class Game {
       requestAnimationFrame(finish);
     };
     requestAnimationFrame(build);
+  }
+
+  /** 将指定地图的赛道、天气、排名与菜单状态切换为当前状态 */
+  private applyMapState(mapId: MapId): void {
+    this.track.loadMap(mapId);
+    this.core.applyTheme(this.track.theme);
+    this.audio.setSong(this.track.theme.bgm);
+    this.cyberRain.mesh.visible = mapId === 'cyber';
+    this.snow.mesh.visible = mapId === 'snow';
+    this.snowAudio.setDensity(mapId === 'snow' ? 0.32 : 0);
+    this.trackItems.rebuildBoostPads();
+    this.bestLap = this.loadBest();
+    this.resetRace();
+    this.ui.showMenu(this.bestLap);
+    this.refreshLeaderboard();
   }
 
   /** 启动后利用空闲时间预生成赛博赛道，首次切换也不必等待 */

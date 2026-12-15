@@ -60,6 +60,12 @@ export class Track {
     this.restore(cached);
   }
 
+  /** 目标地图是否已缓存且布景全部生成完毕，可用于无加载动画直通切换 */
+  isReady(id: MapId): boolean {
+    const cached = this.cache.get(id);
+    return !!cached && cached.scenery.ready;
+  }
+
   /** 空闲时预生成指定地图；不打断当前赛道的渲染与状态 */
   prewarm(ids: readonly MapId[]): void {
     const active = this.currentCached;
