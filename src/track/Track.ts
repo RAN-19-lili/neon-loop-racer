@@ -12,16 +12,6 @@ export interface TrackSample {
   tangent: THREE.Vector3;
 }
 
-interface CachedMap {
-  id: MapId;
-  theme: MapTheme;
-  curve: THREE.CatmullRomCurve3;
-  samples: TrackSample[];
-  checkpoints: THREE.Vector3[];
-  group: THREE.Group;
-  scenery: ReturnType<typeof buildProceduralScenery>;
-}
-
 /** 闭合赛道：样条生成路面 + 检查点 + 脱界回正，支持运行时换图 */
 export class Track {
   readonly group = new THREE.Group();
@@ -33,8 +23,7 @@ export class Track {
   private currentMapId: MapId = 'city';
   private currentTheme: MapTheme = getMap('city');
   private currentWidth = getMap('city').width;
-  private readonly cache = new Map<MapId, CachedMap>();
-  private currentCached: CachedMap | null = null;
+  private roadTexture: THREE.Texture | null = null;
 
   get mapId(): MapId {
     return this.currentMapId;
@@ -52,85 +41,50 @@ export class Track {
     this.loadMap(mapId);
   }
 
-  /** 运行时切换地图：优先复用缓存，只有首次进入才生成视觉 */
+  /** 运行时切换地图：重建曲线/采样/路面/检查点/场景，并释放上一张图的 GPU 资源 */
   loadMap(id: MapId): void {
-    if (this.currentCached) this.group.remove(this.currentCached.group);
-    const cached = this.cache.get(id) ?? this.buildMap(id);
-    if (!this.cache.has(id)) this.cache.set(id, cached);
-    this.restore(cached);
-  }
-
-  /** 目标地图是否已缓存且布景全部生成完毕，可用于无加载动画直通切换 */
-  isReady(id: MapId): boolean {
-    const cached = this.cache.get(id);
-    return !!cached && cached.scenery.ready;
-  }
-
-  /** 空闲时预生成指定地图；不打断当前赛道的渲染与状态 */
-  prewarm(ids: readonly MapId[]): void {
-    const active = this.currentCached;
-    const activeSamples = [...this.samples];
-    const activeCheckpoints = [...this.checkpoints];
-    for (const id of ids) {
-      if (this.cache.has(id)) continue;
-      if (active) this.group.remove(active.group);
-      const built = this.buildMap(id);
-      this.cache.set(id, built);
-    }
-    if (active) this.restore(active, activeSamples, activeCheckpoints);
-  }
-
-  /** 构建一张地图的完整视觉，保存到缓存供后续切换复用 */
-  private buildMap(id: MapId): CachedMap {
     const theme = getMap(id);
     this.currentMapId = theme.id;
     this.currentTheme = theme;
     this.currentWidth = theme.width;
+
+    this.disposeVisuals();
 
     // 控制点全部位于 y=0 平面；centripetal 避免急弯处自交。
     const controlPoints = LAYOUTS[theme.id].points.map(
       ([x, z]) => new THREE.Vector3(x, 0, z),
     );
     this.curve = new THREE.CatmullRomCurve3(controlPoints, true, 'centripetal', 0.5);
+
     this.samples.length = 0;
     this.checkpoints.length = 0;
     this.buildSamples();
+    this.buildRoad();
     this.buildCheckpoints();
 
-    const group = new THREE.Group();
-    group.name = `track-${theme.id}`;
-    this.buildRoad(group);
     this.scenery = buildProceduralScenery(this, theme);
-    group.add(this.scenery.group);
-
-    return {
-      id: theme.id,
-      theme,
-      curve: this.curve,
-      samples: [...this.samples],
-      checkpoints: [...this.checkpoints],
-      group,
-      scenery: this.scenery,
-    };
+    this.group.add(this.scenery.group);
   }
 
-  /** 把缓存地图恢复为当前活动状态 */
-  private restore(
-    cached: CachedMap,
-    savedSamples = cached.samples,
-    savedCheckpoints = cached.checkpoints,
-  ): void {
-    this.currentCached = cached;
-    this.currentMapId = cached.id;
-    this.currentTheme = cached.theme;
-    this.currentWidth = cached.theme.width;
-    this.curve = cached.curve;
-    this.samples.length = 0;
-    for (const sample of savedSamples) this.samples.push(sample);
-    this.checkpoints.length = 0;
-    for (const point of savedCheckpoints) this.checkpoints.push(point);
-    this.scenery = cached.scenery;
-    this.group.add(cached.group);
+  /** 移除旧路面与旧场景：场景自身负责其内部素材，这里处理路面与 group 子节点 */
+  private disposeVisuals(): void {
+    if (this.scenery) {
+      this.group.remove(this.scenery.group);
+      this.scenery.dispose();
+    }
+    for (const child of [...this.group.children]) {
+      this.group.remove(child);
+      child.traverse((object) => {
+        if (!(object instanceof THREE.Mesh)) return;
+        object.geometry.dispose();
+        const materials = Array.isArray(object.material) ? object.material : [object.material];
+        for (const material of materials) material.dispose();
+      });
+    }
+    if (this.roadTexture) {
+      this.roadTexture.dispose();
+      this.roadTexture = null;
+    }
   }
 
   /** 按弧长均匀采样，供定位、回正与检查点使用 */
@@ -146,7 +100,7 @@ export class Track {
   }
 
   /** 路面网格：沿样条铺带状 BufferGeometry，用主题贴图材质并保留 uv 重复 */
-  private buildRoad(target: THREE.Group): void {
+  private buildRoad(): void {
     const count = GAME_CONFIG.track.samples;
     const positions: number[] = [];
     const uvs: number[] = [];
@@ -188,6 +142,7 @@ export class Track {
     texture.wrapT = THREE.RepeatWrapping;
     texture.repeat.set(1, GAME_CONFIG.track.uvRepeat);
     texture.needsUpdate = true;
+    this.roadTexture = texture;
 
     const material = new THREE.MeshStandardMaterial({
       map: texture,
@@ -198,7 +153,7 @@ export class Track {
 
     const road = new THREE.Mesh(geometry, material);
     road.receiveShadow = true;
-    target.add(road);
+    this.group.add(road);
   }
 
   /** 检查点门：按顺序通过才算有效圈 */
@@ -298,11 +253,5 @@ export class Track {
   /** 每帧推进场景动画（由并行实现的程序化场景提供） */
   update(dt: number): void {
     this.scenery.update(dt);
-    // 已缓存但还在分帧生成的地图继续在后台完成，切过去时可直接使用。
-    for (const cached of this.cache.values()) {
-      if (cached !== this.currentCached && !cached.scenery.ready) {
-        cached.scenery.update(dt);
-      }
-    }
   }
 }
