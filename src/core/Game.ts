@@ -681,18 +681,31 @@ export class Game {
     if (this.state !== 'menu') this.toMenu();
     runtimeConfig.mapId = mapId;
     this.saveMapId(mapId);
-    this.track.loadMap(mapId);
-    this.core.applyTheme(this.track.theme);
-    this.audio.setSong(this.track.theme.bgm);
-    this.cyberRain.mesh.visible = mapId === 'cyber';
-    this.snow.mesh.visible = mapId === 'snow';
-    this.snowAudio.setDensity(mapId === 'snow' ? 0.32 : 0);
-    this.trackItems.rebuildBoostPads();
-    this.bestLap = this.loadBest();
-    this.resetRace();
-    this.ui.showMenu(this.bestLap);
-    this.refreshLeaderboard();
-    this.ui.showToast(`已切换赛道：${MAPS[mapId].name}`);
+    // 先让加载遮罩出现在屏幕上，再把重构建放到下一帧，避免用户看到旧画面卡住。
+    this.ui.showLoading(`正在生成${MAPS[mapId].name}…`);
+    const build = (): void => {
+      this.track.loadMap(mapId);
+      this.core.applyTheme(this.track.theme);
+      this.audio.setSong(this.track.theme.bgm);
+      this.cyberRain.mesh.visible = mapId === 'cyber';
+      this.snow.mesh.visible = mapId === 'snow';
+      this.snowAudio.setDensity(mapId === 'snow' ? 0.32 : 0);
+      this.trackItems.rebuildBoostPads();
+      this.bestLap = this.loadBest();
+      this.resetRace();
+      this.ui.showMenu(this.bestLap);
+      this.refreshLeaderboard();
+      const finish = (): void => {
+        if (!this.track.scenery.ready) {
+          requestAnimationFrame(finish);
+          return;
+        }
+        this.ui.hideLoading();
+        this.ui.showToast(`已切换赛道：${MAPS[mapId].name}`);
+      };
+      requestAnimationFrame(finish);
+    };
+    requestAnimationFrame(build);
   }
 
   /** 画质切换：控制阴影、像素比与 Bloom 后处理 */

@@ -49,6 +49,7 @@ export class UI {
   onMapChange?: (mapId: MapId) => void;
   onQualityChange?: (high: boolean) => void;
   onAudioChange?: (muted: boolean) => void;
+  onSplashStart?: () => void;
   onCreateRoom?: () => void;
   onJoinRoom?: (code: string) => void;
   onLeaveRoom?: () => void;
@@ -83,6 +84,10 @@ export class UI {
   private readonly createRoomBtn: HTMLButtonElement;
   private readonly joinRoomBtn: HTMLButtonElement;
   private readonly leaveRoomBtn: HTMLButtonElement;
+  private readonly splash: HTMLElement;
+  private readonly splashStartBtn: HTMLButtonElement;
+  private readonly switchLoading: HTMLElement;
+  private readonly switchLoadingText: HTMLElement;
   private readonly difficultyButtons: HTMLElement[] = [];
   private readonly mapButtons: HTMLElement[] = [];
   private toastTimer = 0;
@@ -92,6 +97,25 @@ export class UI {
 
   constructor(root: HTMLElement) {
     root.innerHTML = `
+      <div class="splash" id="splash">
+        <div class="splash-bg" id="splashBg"></div>
+        <div class="splash-grid"></div>
+        <div class="splash-flare"></div>
+        <div class="splash-content">
+          <div class="splash-kicker">NEON LOOP RACER · 2026 EDITION</div>
+          <h1 class="splash-title">霓虹环道</h1>
+          <div class="splash-sub">五张主题赛道 · 三圈竞速 · 与 AI 对手争夺领奖台</div>
+          <div class="splash-line"></div>
+          <div class="splash-tags"><span>霓虹夜城</span><span>雪地大冒险</span><span>十一城</span><span>情迷爱琴海</span><span>法老金字塔</span></div>
+          <button id="splashStartBtn" class="splash-btn">进入竞速 →</button>
+          <div class="splash-hint">WASD 驾驶 · SHIFT 漂移 · 空格氮气 · ESC 设置</div>
+        </div>
+      </div>
+      <div class="switch-loading hidden" id="switchLoading">
+        <div class="loader-orbit"><i></i><i></i><i></i></div>
+        <b id="switchLoadingText">正在生成赛道…</b>
+        <span>正在布置霓虹、路面与 AI 路线</span>
+      </div>
       <div class="panel" id="menu">
         <h1>NEON LOOP RACER</h1>
         <p>低模环岛竞速 · 与 4 名 AI 对手争夺名次 · 完成 3 圈冲线</p>
@@ -229,6 +253,12 @@ export class UI {
     this.createRoomBtn = this.el('createRoomBtn') as HTMLButtonElement;
     this.joinRoomBtn = this.el('joinRoomBtn') as HTMLButtonElement;
     this.leaveRoomBtn = this.el('leaveRoomBtn') as HTMLButtonElement;
+    this.splash = this.el('splash');
+    this.splashStartBtn = this.el('splashStartBtn') as HTMLButtonElement;
+    this.switchLoading = this.el('switchLoading');
+    this.switchLoadingText = this.el('switchLoadingText');
+    const splashBg = this.el('splashBg');
+    splashBg.style.backgroundImage = `linear-gradient(90deg, rgba(4,7,18,.94) 0%, rgba(4,7,18,.62) 46%, rgba(4,7,18,.2) 100%), url('${import.meta.env.BASE_URL}media/cover.png')`;
 
     // 难度 / 赛道按钮：主菜单 + 设置面板各一组，共享状态
     this.buildDifficultyButtons('difficultyRow');
@@ -236,6 +266,11 @@ export class UI {
     this.buildMapButtons('mapRow');
     this.buildMapButtons('settingsMapRow');
 
+    this.splashStartBtn.addEventListener('click', () => {
+      this.splash.classList.add('leaving');
+      window.setTimeout(() => this.splash.classList.add('hidden'), 420);
+      this.onSplashStart?.();
+    });
     this.el('startBtn').addEventListener('click', () => this.onStart?.());
     this.createRoomBtn.addEventListener('click', () => this.onCreateRoom?.());
     this.joinRoomBtn.addEventListener('click', () => this.onJoinRoom?.(this.roomCode.value));
@@ -338,6 +373,16 @@ export class UI {
     document.querySelectorAll<HTMLButtonElement>('.quality-btn').forEach((btn) => {
       btn.classList.toggle('active', (btn.dataset.quality === 'high') === high);
     });
+  }
+
+  /** 切换赛道时显示加载态，避免用户看到旧画面卡住 */
+  showLoading(text = '正在生成赛道…'): void {
+    this.switchLoadingText.textContent = text;
+    this.switchLoading.classList.remove('hidden');
+  }
+
+  hideLoading(): void {
+    this.switchLoading.classList.add('hidden');
   }
 
   private el(id: string): HTMLElement {
