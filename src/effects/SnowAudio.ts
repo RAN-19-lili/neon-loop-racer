@@ -13,19 +13,28 @@ export function createSnowAudio(options: {
   maxVolume?: number;
 } = {}): SnowAudioSystem {
   const { src = 'audio/snowfall.mp3', maxVolume = 0.35 } = options;
-  const audio = new Audio(src);
+  // 不预载 9MB 音频：首次进入雪地图且用户已解锁音频时才设置 src。
+  const audio = new Audio();
   audio.loop = true;
-  audio.preload = 'auto';
+  audio.preload = 'none';
   audio.volume = 0;
 
   let density = 0;
   let unlocked = false;
+  let sourceAssigned = false;
 
   const refresh = (): void => {
     audio.volume = Math.max(0, Math.min(1, density)) * maxVolume;
     if (density <= 0) {
       if (!audio.paused) audio.pause();
-    } else if (unlocked && audio.paused) {
+      return;
+    }
+    if (!sourceAssigned) {
+      audio.src = src;
+      audio.load();
+      sourceAssigned = true;
+    }
+    if (unlocked && audio.paused) {
       void audio.play().catch(() => undefined);
     }
   };

@@ -42,11 +42,12 @@ export class SceneCore {
       antialias: true,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    // VibeHub 默认流畅：限制到 1x 像素比并关闭实时阴影，玩家可在设置里切高画质。
+    this.renderer.setPixelRatio(1);
     this.renderer.setSize(width, height);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08; // 任务 A 降亮：旧值 1.20
-    this.renderer.shadowMap.enabled = true;
+    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.shadowMap.enabled = false;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(this.renderer.domElement);
 
@@ -79,7 +80,7 @@ export class SceneCore {
     this.sunLight = sun;
     sun.position.set(...env.sunDir);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.mapSize.set(1024, 1024);
     sun.shadow.camera.left = -200;
     sun.shadow.camera.right = 200;
     sun.shadow.camera.top = 200;

@@ -16,7 +16,7 @@ import {
 } from '../core/ProceduralTextures';
 import { generate } from '../cyber/gen/index';
 import { MaterialLib, PALETTES, shared, type PaletteName } from '../cyber/gen/materials';
-import { pbr, preloadTextures } from '../cyber/gen/textures';
+import { pbr } from '../cyber/gen/textures';
 import type { BuildingType, Params } from '../cyber/gen/types';
 import { createSteam } from '../cyber/engine/steam';
 import { applySnowGroundShader } from '../effects/SnowGround';
@@ -1094,17 +1094,13 @@ function addCyber(ctx: BuildContext): void {
   const palettes: PaletteName[] = ['Kabukicho', 'Toxic', 'Amber', 'Vapor'];
   const steamSources: THREE.Vector3[] = [];
   const accentLights: Array<{ pos: THREE.Vector3; color: number; intensity: number; distance: number }> = [];
-  let alive = true;
 
   shared.uWet.value = 0.88;
   shared.uLit.value = 0.62;
   shared.uNeon.value = 1.15;
-  // PBR 贴图异步就绪后再打开；切回其他地图时关闭，避免残留影响。
-  void preloadTextures().then(() => {
-    if (alive) pbr.uPBR.value = 1;
-  });
+  // 默认走程序化材质，不再预载 6MB PBR 贴图；程序化立面已足够表现霓虹夜城。
+  pbr.uPBR.value = 0;
   ctx.onDispose.push(() => {
-    alive = false;
     pbr.uPBR.value = 0;
     shared.uNeon.value = 1;
     shared.uWet.value = 0.8;
@@ -1124,10 +1120,11 @@ function addCyber(ctx: BuildContext): void {
   ctx.resources.mat(reflectionMat);
 
   interface Placement { type: BuildingType; spot: Spot }
+  // VibeHub 性能档：保留三类天际线，减少楼栋数与立面细节，显著降低 draw call。
   const placements: Placement[] = [
-    ...makeSpots(ctx.track, ctx.rnd, 6, 48, 120, 55).map((spot): Placement => ({ type: 'hive', spot })),
-    ...makeSpots(ctx.track, ctx.rnd, 4, 80, 160, 70).map((spot): Placement => ({ type: 'arcology', spot })),
-    ...makeSpots(ctx.track, ctx.rnd, 5, 52, 130, 58).map((spot): Placement => ({ type: 'capsule', spot })),
+    ...makeSpots(ctx.track, ctx.rnd, 4, 48, 120, 55).map((spot): Placement => ({ type: 'hive', spot })),
+    ...makeSpots(ctx.track, ctx.rnd, 2, 80, 160, 70).map((spot): Placement => ({ type: 'arcology', spot })),
+    ...makeSpots(ctx.track, ctx.rnd, 3, 52, 130, 58).map((spot): Placement => ({ type: 'capsule', spot })),
   ];
 
   placements.forEach(({ type, spot }, index) => {
@@ -1135,13 +1132,13 @@ function addCyber(ctx: BuildContext): void {
     const params: Params = {
       type,
       seed: Math.floor(ctx.rnd() * 0x7fffffff),
-      floors: type === 'arcology' ? 26 + Math.floor(ctx.rnd() * 8) : 10 + Math.floor(ctx.rnd() * 6),
-      width: type === 'capsule' ? 1 + Math.floor(ctx.rnd() * 2) : 5 + Math.floor(ctx.rnd() * 3),
-      depth: 4 + Math.floor(ctx.rnd() * 2),
-      clutter: 0.55 + ctx.rnd() * 0.25,
-      signs: 0.72 + ctx.rnd() * 0.22,
-      ac: 0.5,
-      cables: 0.45,
+      floors: type === 'arcology' ? 22 + Math.floor(ctx.rnd() * 6) : 9 + Math.floor(ctx.rnd() * 4),
+      width: type === 'capsule' ? 1 : 4 + Math.floor(ctx.rnd() * 2),
+      depth: 3 + Math.floor(ctx.rnd() * 2),
+      clutter: 0.25 + ctx.rnd() * 0.15,
+      signs: 0.42 + ctx.rnd() * 0.16,
+      ac: 0.25,
+      cables: 0.2,
       palette,
       opts: {},
       texts: {},
@@ -1179,12 +1176,12 @@ function addCyber(ctx: BuildContext): void {
       ctx.dynamics.push((dt, time) => animate(time, dt));
     }
     for (const source of built.steam) {
-      if (steamSources.length < 18) {
+      if (steamSources.length < 8) {
         steamSources.push(source.clone().applyMatrix4(built.group.matrixWorld));
       }
     }
     for (const light of built.lights.slice(0, 2)) {
-      if (accentLights.length >= 8) break;
+      if (accentLights.length >= 3) break;
       accentLights.push({
         pos: light.pos.clone().applyMatrix4(built.group.matrixWorld),
         color: light.color.getHex(),
